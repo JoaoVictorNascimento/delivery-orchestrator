@@ -1,6 +1,6 @@
 # Screen Specifications
 
-All 13 individual screen concepts/prototypes accepted on 2026-11-25. This is the normative design baseline; the unified prototype and implementation are pending. Every screen uses the shared shell, EN-US/PT-BR, light/dark/system, keyboard access, scoped project data, demo marker and common states. Data sources below are intended sources, not verified connections. Priorities follow the PRD.
+All 13 individual screen prototypes and Unified Prototype v0.1 were approved on 2026-11-25. This is the normative product design baseline; production implementation and validation are pending. Every screen specifies the shared shell, EN-US/PT-BR, light/dark/system, keyboard access, scoped project data, demo marker and common states. These are requirements, not evidence of implementation. Data sources below are intended sources, not verified connections. Priorities follow the PRD.
 
 ## 01 — Overview (P0; FR-19, 21)
 
