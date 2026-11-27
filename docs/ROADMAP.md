@@ -1,15 +1,15 @@
 # Roadmap
 
-**Updated:** 2026-11-25. Status reflects design approvals, not implementation, repository inspection or release verification.
+**Updated:** 2026-11-27. Status reflects product-owner milestone decisions and documentation evidence, not production implementation or release verification.
 
 | Milestone | Deliverable | Status |
 |---|---|---|
 | M00 | Product vision, requirements, success metrics | Accepted baseline |
 | M01 | Public repository foundation | Accepted baseline; local repo not inspected |
-| M02 | UX, brand, 13 screens, integrated prototype and design documentation | Individual screens accepted; consolidation open |
-| M02.1 | Technical feasibility and data availability | Planned; can run alongside consolidation |
-| M03 | Domain model, glossary, invariants, state machine and events | Planned |
-| M04 | System design, C4, security, ADRs and verified integration choices | Planned |
+| M02 | UX, brand, 13 screens, integrated prototype and design documentation | Complete for product design and UX; implementation validation remains future work |
+| M02.1 | Technical feasibility and data availability | Accepted with deferred risks; see [acceptance record](research/M02_1_ACCEPTANCE.md) |
+| M03 | Domain model, glossary, invariants, state machine and events | Accepted; domain modeling closed |
+| M04 | System design, C4, security, ADRs and verified integration choices | Ready for architecture exploration; planned, not started; separate authorization pending |
 | M05 | Shared contracts, ownership, agent orchestration and worktrees | Planned |
 | M06 | Parallel implementation of core, persistence, integrations, MCP, worker, dashboard and learning | Planned |
 | M07 | Integration, independent QA, recovery, security and accessibility tests | Planned |
@@ -18,11 +18,11 @@
 
 ## M02 completion gate
 
-See [acceptance checklist](design/M02_ACCEPTANCE.md). The next deliverable is the unified interactive prototype. Preserve all accepted screen decisions; do not introduce a code editor or diff viewer. Reuse shared synthetic entities and decisions across screens. Apply the exact preset, finish brand assets and validate both locales and themes.
+See [acceptance record](design/M02_ACCEPTANCE.md). The product owner approved all 13 individual screens, Unified Prototype v0.1, the visual identity and vector Brand Kit. Product requirements and UX specifications are consolidated. This closes M02 for product design and UX; it does not claim production implementation, accessibility conformance, responsive validation or frontend test coverage. React/TypeScript implementation, actual shadcn/ui components using preset `b1Ha08Wri`, complete EN-US/PT-BR implementation, SVG-flag Language Select, accessibility and responsive validation, and production-level frontend testing are future implementation work under M06/M07. Preserve the accepted design decisions.
 
 ## Technical gate
 
-[M02.1](research/TECHNICAL_FEASIBILITY.md) precedes closure of M04 and real write operations. Unknown capabilities must have explicit fallbacks. Run local and disposable-repository tests first; do not consume corporate credentials or write to real remotes without authorization.
+[M02.1](research/M02_1_ACCEPTANCE.md) is accepted within the scope stated in its record. This does not validate production integration. Deferred risks remain assigned to M03–M07. No new GitLab operations are authorized by this roadmap update. M03 is accepted as recorded in [M03 acceptance](domain/M03_ACCEPTANCE.md); this closes domain modeling and does not start or authorize M04.
 
 ## Release progression and priorities
 
