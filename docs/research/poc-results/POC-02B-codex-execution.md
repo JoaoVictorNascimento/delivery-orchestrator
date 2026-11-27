@@ -1,0 +1,14 @@
+# POC-02B — Codex Standalone Execution
+
+- **Objective:** Validate the independently installed Codex CLI, including authentication reporting, JSONL execution, working-directory isolation, and whether App Server or SDK integration exists in this version.
+- **Acceptance criteria:** Discover the executable and version; record authentication status and method when safely reported; show JSONL, exit codes, directory isolation, sandbox behavior, and session identifiers; do not infer billing from success alone.
+- **Environment:** Codex CLI `0.172.0` on PATH (Node shim) and at the Homebrew cask path. Existing ChatGPT login. Disposable repositories. `--ignore-user-config` so personal project settings were not applied or edited.
+- **Tool versions:** `codex-cli 0.172.0`. `codex login status` printed `Logged in using ChatGPT`. `codex app-server --help` lists experimental daemon, proxy, and schema-generation commands. `openai_codex` and `@openai/codex-sdk` are not installed.
+- **Reproduction:** Provider probe script cited in POC-01B. A read-only structured run and a workspace-write run both used `-C` pointed at a temporary repository.
+- **Sanitized evidence:** Workspace-write execution exited 0, emitted `thread.started` with a session identifier, and wrote only the requested disposable file. Read-only execution with a strict output schema exited 0 after the schema was adjusted. Invalid session resume exited 1. The orchestrator repository status was unchanged. App Server was not started.
+- **Observed results:** The authentication method is explicitly ChatGPT login, which matches the product-owner report and was reproduced here. That statement does not identify a billing plan or remaining quota. JSONL, exit codes, session identifiers, read-only sandbox, and workspace-write sandbox were observed. SDK and App Server runtime integration were not exercised.
+- **Limitations:** When stdin was not a TTY, Codex printed that it was reading additional input from stdin. Successful commands still exited 0. Later probes closed stdin. Strict `--output-schema` rejected the first schema until `additionalProperties` was false, every property was required, and `const` was replaced by a string enum.
+- **Security considerations:** User configuration was not modified. Full-access sandbox mode was not used. No credential file was read.
+- **Remaining risks:** App Server and SDK remain documented but unverified locally. Schema strictness will affect any adapter that requests structured output.
+- **Architectural implications:** Codex CLI `exec --json` is a viable first adapter. App Server or SDK should stay behind a capability check and is not required for the initial executor.
+- **Classification:** **PASS** for standalone CLI execution and explicit ChatGPT authentication. App Server and SDK runtime support are **NOT_TESTED**.
