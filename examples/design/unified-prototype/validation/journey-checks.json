@@ -1,0 +1,22 @@
+[
+  "13 links exist and target packaged pages",
+  "Global command palette filters routes",
+  "Sidebar collapses",
+  "Approval disabled until all checklist items confirmed",
+  "Rejection is persisted",
+  "Rejection shown on workflow",
+  "Retry creates a new snapshot and invalidates previous decision",
+  "Partial checklist cannot approve",
+  "Approval binds to current snapshot",
+  "Publication changes SHA but does not mark CI verified",
+  "Current pipeline tracks new published SHA",
+  "Verification gates merge ready and creates learning candidate",
+  "Verified focal findings are resolved",
+  "Learning approval completes delivery",
+  "Active learning candidate is scoped to Mobile Sync",
+  "Branch decision persists",
+  "Overview shows completed focal delivery",
+  "AI Usage area and donut SVGs render",
+  "Efficiency charts render",
+  "Experiment radar renders"
+]
