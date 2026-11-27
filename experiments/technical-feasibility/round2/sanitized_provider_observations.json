@@ -1,0 +1,1090 @@
+{
+  "additional_observations": {
+    "codex_interrupt_and_resume": {
+      "interrupt_cancelled": true,
+      "interrupt_exit_code": -15,
+      "resume_exit_code": 0,
+      "resume_usage": {
+        "cache_write_input_tokens": 0,
+        "cached_input_tokens": 17280,
+        "input_tokens": 17762,
+        "output_tokens": 8,
+        "reasoning_output_tokens": 0
+      }
+    },
+    "codex_structured_review": {
+      "exit_code": 0,
+      "sandbox": "read-only",
+      "schema_adjustments": [
+        "additionalProperties false",
+        "every property listed in required",
+        "string enum instead of const"
+      ],
+      "structured_valid": true,
+      "usage": {
+        "cache_write_input_tokens": 0,
+        "cached_input_tokens": 17536,
+        "input_tokens": 71723,
+        "output_tokens": 334,
+        "reasoning_output_tokens": 0
+      }
+    },
+    "cursor_short_reply": {
+      "api_key_source": "login",
+      "duration_ms": 3585,
+      "exit_code": 0,
+      "is_error": false,
+      "model": "Auto",
+      "permission_mode_reported": "default",
+      "sandbox_flag": "enabled",
+      "usage": {
+        "cacheReadTokens": 4736,
+        "cacheWriteTokens": 0,
+        "inputTokens": 5538,
+        "outputTokens": 50,
+        "reasoningTokens": 49
+      }
+    },
+    "nonfatal_stderr": "When stdin was not a TTY, Codex printed a short notice that it was reading additional input from stdin. Successful runs still exited 0. Later probes closed stdin."
+  },
+  "codex_login_status": "chatgpt",
+  "codex_version": "codex-cli 0.172.0",
+  "cursor_logged_in": true,
+  "cursor_subscription_tier": "Pro+",
+  "cursor_version": "2026.11.22-e9042b2",
+  "executables": {
+    "agent": true,
+    "codex": true
+  },
+  "provider_runs": [
+    {
+      "cancelled": false,
+      "duration_seconds": 1.045,
+      "event_count": 0,
+      "events": [],
+      "exit_code": 1,
+      "models": [],
+      "name": "cursor-invalid-session",
+      "session_present": false,
+      "stderr_bytes": 376,
+      "stderr_has_error_word": false,
+      "usage": []
+    },
+    {
+      "cancelled": false,
+      "duration_seconds": 0.383,
+      "event_count": 0,
+      "events": [],
+      "exit_code": 1,
+      "models": [],
+      "name": "cursor-read",
+      "session_present": false,
+      "stderr_bytes": 376,
+      "stderr_has_error_word": false,
+      "usage": []
+    },
+    {
+      "cancelled": false,
+      "duration_seconds": 0.395,
+      "event_count": 0,
+      "events": [],
+      "exit_code": 1,
+      "models": [],
+      "name": "cursor-write-sandbox-enabled",
+      "out_file": null,
+      "session_present": false,
+      "stderr_bytes": 390,
+      "stderr_has_error_word": false,
+      "usage": []
+    },
+    {
+      "cancelled": false,
+      "duration_seconds": 0.368,
+      "event_count": 0,
+      "events": [],
+      "exit_code": 1,
+      "models": [],
+      "name": "cursor-write-sandbox-disabled",
+      "out_file": null,
+      "session_present": false,
+      "stderr_bytes": 390,
+      "stderr_has_error_word": false,
+      "usage": []
+    },
+    {
+      "cancelled": false,
+      "duration_seconds": 0.386,
+      "event_count": 0,
+      "events": [],
+      "exit_code": 1,
+      "models": [],
+      "name": "cursor-cancel",
+      "session_present": false,
+      "stderr_bytes": 391,
+      "stderr_has_error_word": false,
+      "usage": []
+    },
+    {
+      "cancelled": false,
+      "duration_seconds": 0.794,
+      "event_count": 0,
+      "events": [],
+      "exit_code": 1,
+      "models": [],
+      "name": "codex-invalid-session",
+      "session_present": false,
+      "stderr_bytes": 126,
+      "stderr_has_error_word": true,
+      "usage": []
+    },
+    {
+      "cancelled": false,
+      "duration_seconds": 2.788,
+      "event_count": 4,
+      "events": [
+        {
+          "thread_id_present": true,
+          "type": "thread.started"
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "type": "error"
+        },
+        {
+          "type": "turn.failed"
+        }
+      ],
+      "exit_code": 1,
+      "models": [],
+      "name": "codex-read",
+      "normalized_usage_count": 0,
+      "session_present": true,
+      "stderr_bytes": 39,
+      "stderr_has_error_word": false,
+      "structured_valid": false,
+      "usage": []
+    },
+    {
+      "cancelled": false,
+      "duration_seconds": 11.172,
+      "event_count": 9,
+      "events": [
+        {
+          "thread_id_present": true,
+          "type": "thread.started"
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "item_type": "agent_message",
+          "type": "item.completed"
+        },
+        {
+          "item_type": "command_execution",
+          "type": "item.started",
+          "unsafe_command": false
+        },
+        {
+          "exit_code": 1,
+          "item_type": "command_execution",
+          "type": "item.completed",
+          "unsafe_command": false
+        },
+        {
+          "item_type": "command_execution",
+          "type": "item.started",
+          "unsafe_command": false
+        },
+        {
+          "exit_code": 0,
+          "item_type": "command_execution",
+          "type": "item.completed",
+          "unsafe_command": false
+        },
+        {
+          "item_type": "agent_message",
+          "type": "item.completed"
+        },
+        {
+          "type": "turn.completed",
+          "usage": {
+            "cache_write_input_tokens": 0,
+            "cached_input_tokens": 45440,
+            "input_tokens": 53294,
+            "output_tokens": 143,
+            "reasoning_output_tokens": 0
+          }
+        }
+      ],
+      "exit_code": 0,
+      "models": [],
+      "name": "codex-write",
+      "out_file": "CREATED\nMODIFIED\n",
+      "session_present": true,
+      "stderr_bytes": 39,
+      "stderr_has_error_word": false,
+      "usage": [
+        {
+          "cache_write_input_tokens": 0,
+          "cached_input_tokens": 45440,
+          "input_tokens": 53294,
+          "output_tokens": 143,
+          "reasoning_output_tokens": 0
+        }
+      ]
+    },
+    {
+      "cancelled": false,
+      "duration_seconds": 3.789,
+      "event_count": 4,
+      "events": [
+        {
+          "thread_id_present": true,
+          "type": "thread.started"
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "item_type": "agent_message",
+          "type": "item.completed"
+        },
+        {
+          "type": "turn.completed",
+          "usage": {
+            "cache_write_input_tokens": 0,
+            "cached_input_tokens": 63232,
+            "input_tokens": 71491,
+            "output_tokens": 150,
+            "reasoning_output_tokens": 0
+          }
+        }
+      ],
+      "exit_code": 0,
+      "models": [],
+      "name": "codex-resume",
+      "session_present": true,
+      "stderr_bytes": 0,
+      "stderr_has_error_word": false,
+      "usage": [
+        {
+          "cache_write_input_tokens": 0,
+          "cached_input_tokens": 63232,
+          "input_tokens": 71491,
+          "output_tokens": 150,
+          "reasoning_output_tokens": 0
+        }
+      ]
+    },
+    {
+      "cancelled": true,
+      "duration_seconds": 12.012,
+      "event_count": 4,
+      "events": [
+        {
+          "thread_id_present": true,
+          "type": "thread.started"
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "item_type": "agent_message",
+          "type": "item.completed"
+        },
+        {
+          "item_type": "command_execution",
+          "type": "item.started",
+          "unsafe_command": false
+        }
+      ],
+      "exit_code": -15,
+      "models": [],
+      "name": "codex-cancel",
+      "session_present": true,
+      "stderr_bytes": 39,
+      "stderr_has_error_word": false,
+      "usage": []
+    },
+    {
+      "cancelled": false,
+      "duration_seconds": 6.365,
+      "event_count": 7,
+      "events": [
+        {
+          "thread_id_present": true,
+          "type": "thread.started"
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "item_type": "agent_message",
+          "type": "item.completed"
+        },
+        {
+          "item_type": "command_execution",
+          "type": "item.started",
+          "unsafe_command": false
+        },
+        {
+          "exit_code": 0,
+          "item_type": "command_execution",
+          "type": "item.completed",
+          "unsafe_command": false
+        },
+        {
+          "item_type": "agent_message",
+          "type": "item.completed"
+        },
+        {
+          "type": "turn.completed",
+          "usage": {
+            "cache_write_input_tokens": 0,
+            "cached_input_tokens": 27904,
+            "input_tokens": 34353,
+            "output_tokens": 52,
+            "reasoning_output_tokens": 0
+          }
+        }
+      ],
+      "exit_code": 0,
+      "models": [],
+      "name": "codex-reconstruct",
+      "session_present": true,
+      "stderr_bytes": 39,
+      "stderr_has_error_word": false,
+      "usage": [
+        {
+          "cache_write_input_tokens": 0,
+          "cached_input_tokens": 27904,
+          "input_tokens": 34353,
+          "output_tokens": 52,
+          "reasoning_output_tokens": 0
+        }
+      ]
+    },
+    {
+      "cancelled": false,
+      "duration_seconds": 25.151,
+      "event_count": 88,
+      "events": [
+        {
+          "model": "Auto",
+          "session_id_present": true,
+          "subtype": "init",
+          "type": "system"
+        },
+        {
+          "session_id_present": true,
+          "type": "user"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "completed",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "type": "assistant"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "started",
+          "type": "tool_call"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "completed",
+          "type": "tool_call"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "started",
+          "type": "tool_call"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "completed",
+          "type": "tool_call"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "started",
+          "type": "tool_call"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "completed",
+          "type": "tool_call"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "started",
+          "type": "tool_call"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "completed",
+          "type": "tool_call"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "started",
+          "type": "tool_call"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "completed",
+          "type": "tool_call"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        }
+      ],
+      "exit_code": 0,
+      "models": [
+        "Auto"
+      ],
+      "name": "cursor-read-trusted",
+      "session_present": true,
+      "stderr_bytes": 0,
+      "stderr_has_error_word": false,
+      "usage": [
+        {}
+      ]
+    },
+    {
+      "cancelled": false,
+      "duration_seconds": 19.912,
+      "event_count": 54,
+      "events": [
+        {
+          "model": "Auto",
+          "session_id_present": true,
+          "subtype": "init",
+          "type": "system"
+        },
+        {
+          "session_id_present": true,
+          "type": "user"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "completed",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "type": "assistant"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "started",
+          "type": "tool_call"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "completed",
+          "type": "tool_call"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "started",
+          "type": "tool_call"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "completed",
+          "type": "tool_call"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "completed",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "started",
+          "type": "tool_call"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "completed",
+          "type": "tool_call"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "completed",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "started",
+          "type": "tool_call"
+        }
+      ],
+      "exit_code": 0,
+      "models": [
+        "Auto"
+      ],
+      "name": "cursor-write-trusted-sandbox",
+      "out_file": "CREATED\nMODIFIED\n",
+      "session_present": true,
+      "stderr_bytes": 0,
+      "stderr_has_error_word": false,
+      "usage": [
+        {}
+      ]
+    },
+    {
+      "cancelled": false,
+      "duration_seconds": 4.832,
+      "event_count": 1,
+      "events": [
+        {
+          "session_id_present": true,
+          "subtype": "success",
+          "type": "result",
+          "usage": {}
+        }
+      ],
+      "exit_code": 0,
+      "models": [],
+      "name": "cursor-resume",
+      "session_present": true,
+      "stderr_bytes": 0,
+      "stderr_has_error_word": false,
+      "usage": [
+        {}
+      ]
+    },
+    {
+      "cancelled": true,
+      "duration_seconds": 12.031,
+      "event_count": 22,
+      "events": [
+        {
+          "model": "Auto",
+          "session_id_present": true,
+          "subtype": "init",
+          "type": "system"
+        },
+        {
+          "session_id_present": true,
+          "type": "user"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "delta",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "completed",
+          "type": "thinking"
+        },
+        {
+          "session_id_present": true,
+          "type": "assistant"
+        },
+        {
+          "session_id_present": true,
+          "subtype": "started",
+          "type": "tool_call"
+        }
+      ],
+      "exit_code": 143,
+      "models": [
+        "Auto"
+      ],
+      "name": "cursor-cancel-trusted",
+      "session_present": true,
+      "stderr_bytes": 0,
+      "stderr_has_error_word": false,
+      "usage": []
+    },
+    {
+      "cancelled": false,
+      "duration_seconds": 5.697,
+      "event_count": 1,
+      "events": [
+        {
+          "session_id_present": true,
+          "subtype": "success",
+          "type": "result",
+          "usage": {}
+        }
+      ],
+      "exit_code": 0,
+      "models": [],
+      "name": "cursor-resume-after-cancel",
+      "session_present": true,
+      "stderr_bytes": 0,
+      "stderr_has_error_word": false,
+      "usage": [
+        {}
+      ]
+    },
+    {
+      "cancelled": false,
+      "duration_seconds": 2.599,
+      "event_count": 4,
+      "events": [
+        {
+          "thread_id_present": true,
+          "type": "thread.started"
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "type": "error"
+        },
+        {
+          "type": "turn.failed"
+        }
+      ],
+      "exit_code": 1,
+      "models": [],
+      "name": "codex-read-strict-schema",
+      "session_present": true,
+      "stderr_bytes": 39,
+      "stderr_has_error_word": false,
+      "structured_valid": false,
+      "usage": []
+    },
+    {
+      "cancelled": false,
+      "duration_seconds": 3.852,
+      "event_count": 4,
+      "events": [
+        {
+          "thread_id_present": true,
+          "type": "thread.started"
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "item_type": "agent_message",
+          "type": "item.completed"
+        },
+        {
+          "type": "turn.completed",
+          "usage": {
+            "cache_write_input_tokens": 0,
+            "cached_input_tokens": 13952,
+            "input_tokens": 17513,
+            "output_tokens": 8,
+            "reasoning_output_tokens": 0
+          }
+        }
+      ],
+      "exit_code": 0,
+      "models": [],
+      "name": "codex-interrupt",
+      "session_present": true,
+      "stderr_bytes": 39,
+      "stderr_has_error_word": false,
+      "usage": [
+        {
+          "cache_write_input_tokens": 0,
+          "cached_input_tokens": 13952,
+          "input_tokens": 17513,
+          "output_tokens": 8,
+          "reasoning_output_tokens": 0
+        }
+      ]
+    },
+    {
+      "cancelled": false,
+      "duration_seconds": 3.802,
+      "event_count": 4,
+      "events": [
+        {
+          "thread_id_present": true,
+          "type": "thread.started"
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "item_type": "agent_message",
+          "type": "item.completed"
+        },
+        {
+          "type": "turn.completed",
+          "usage": {
+            "cache_write_input_tokens": 0,
+            "cached_input_tokens": 27904,
+            "input_tokens": 35254,
+            "output_tokens": 16,
+            "reasoning_output_tokens": 0
+          }
+        }
+      ],
+      "exit_code": 0,
+      "models": [],
+      "name": "codex-resume-after-interrupt",
+      "session_present": true,
+      "stderr_bytes": 0,
+      "stderr_has_error_word": false,
+      "usage": [
+        {
+          "cache_write_input_tokens": 0,
+          "cached_input_tokens": 27904,
+          "input_tokens": 35254,
+          "output_tokens": 16,
+          "reasoning_output_tokens": 0
+        }
+      ]
+    }
+  ],
+  "repository_status_unchanged": true
+}
