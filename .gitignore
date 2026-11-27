@@ -25,3 +25,6 @@ logs/
 # OS and editor local state
 .DS_Store
 .idea/
+# Python experiment bytecode
+__pycache__/
+*.py[cod]
