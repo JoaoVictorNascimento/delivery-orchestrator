@@ -1,6 +1,6 @@
 # Product Requirements Document
 
-**Version:** 0.3 | **Date:** 2026-11-25 | **Status:** Approved product/design baseline; technical verification and integrated prototype pending
+**Version:** 0.3 | **Date:** 2026-11-25 | **Status:** Approved product/design baseline; implementation and technical verification pending
 
 ## Objective
 
@@ -207,7 +207,7 @@ All P0 requirements and NFRs accepted with evidence; disposable-repository and s
 
 ## M02 design decisions and scope boundary
 
-All thirteen individual screen designs were accepted by the product owner on 2026-11-25. Acceptance is visual/functional direction, not evidence of production implementation or complete accessibility. The integrated prototype, real SVG brand assets, official preset extraction and browser regression remain open. See [M02 acceptance](../design/M02_ACCEPTANCE.md).
+All thirteen individual screen prototypes, Unified Prototype v0.1, the visual identity and vector Brand Kit were approved by the product owner; product requirements and UX specifications are consolidated. M02 is complete for product design and UX. Approval does not claim production implementation, accessibility conformance, responsive validation or production frontend testing. React/TypeScript implementation, actual shadcn/ui components using the official preset `b1Ha08Wri`, complete EN-US/PT-BR internationalization, accessible Language Select with SVG country flags, accessibility and responsive validation, and production-level frontend testing remain future implementation requirements in M06/M07. See [M02 acceptance](../design/M02_ACCEPTANCE.md).
 
 **Orchestrate, don't duplicate.** The dashboard coordinates and observes; code inspection and manual editing remain in the existing IDE or GitLab. Agent execution may still read/modify code and use Git internally under policy. Evidence links are conditional on supported integration. Action Center is the single dashboard decision inbox; chat invokes the same domain action, not a separate approval mechanism.
 
