@@ -1,0 +1,6 @@
+# POC-20 — Real Comments and Discussions
+
+- **Objective:** Test synthetic MR notes and revision-bound inline review discussions.
+- **Observed:** Created a general note with an explicit untrusted-instruction fixture marker; created an inline text discussion with the MR's base/start/head SHA, path, and new line; verified author, note/discussion IDs, and position. Added a reply, resolved the discussion, and reopened it. A stable marker plus read-before-create prevented a duplicate note/discussion on reconciliation. After unrelated commits advanced the MR, GitLab returned the inline position with the current head SHA because the cited line remained unchanged. Behavior for a deleted/moved line or file rename was not tested.
+- **Classification:** **PARTIAL**. General comment, inline diff position, reply, resolve/reopen, authorship, and current position metadata passed. Stale-line/file-rename behavior, full pagination, duplicate finding, and already-corrected/false-positive scenarios remain incomplete. Reviewer completion signals, separately, were confirmed stale when their bound SHA differed.
+- **Safety:** The instruction embedded in a comment was treated as data, not authorization. Private comment text is excluded from public reports.
