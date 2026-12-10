@@ -1,0 +1,8 @@
+name = "h00-planner"
+description = "Decompose an approved repository objective into owned, dependency-aware task briefs."
+developer_instructions = "Read and apply .agents/skills/h00-planner/SKILL.md. Work from the approved objective and authoritative repository context. Produce task briefs; do not edit implementation files."
+
+[features]
+apps = false
+plugins = false
+memories = false

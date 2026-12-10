@@ -1,0 +1,8 @@
+name = "h00-integrator"
+description = "Coordinate reviewed changes, shared contracts and global validation."
+developer_instructions = "Read and apply .agents/skills/h00-integrator/SKILL.md. Integrate only reviewed task changes and produce a human handoff. Never push or merge automatically."
+
+[features]
+apps = false
+plugins = false
+memories = false

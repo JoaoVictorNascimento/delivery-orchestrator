@@ -11,6 +11,7 @@ coverage/
 *.pem
 *.key
 # Local runtime data (never commit real project data)
+.harness/
 .delivery/
 .delivery-orchestrator/
 .local/

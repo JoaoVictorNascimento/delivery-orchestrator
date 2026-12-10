@@ -9,7 +9,7 @@
 | M02 | UX, brand, 13 screens, integrated prototype and design documentation | Complete for product design and UX; implementation validation remains future work |
 | M02.1 | Technical feasibility and data availability | Accepted with deferred risks; see [acceptance record](research/M02_1_ACCEPTANCE.md) |
 | M03 | Domain model, glossary, invariants, state machine and events | Accepted; domain modeling closed |
-| M04 | System design, C4, security, ADRs and verified integration choices | Ready for architecture exploration; planned, not started; separate authorization pending |
+| M04 | System design, C4, security, ADRs and verified integration choices | M04.1 architecture drivers/style investigation authorized and in progress; M04.2–M04.7 not started |
 | M05 | Shared contracts, ownership, agent orchestration and worktrees | Planned |
 | M06 | Parallel implementation of core, persistence, integrations, MCP, worker, dashboard and learning | Planned |
 | M07 | Integration, independent QA, recovery, security and accessibility tests | Planned |
@@ -22,7 +22,7 @@ See [acceptance record](design/M02_ACCEPTANCE.md). The product owner approved al
 
 ## Technical gate
 
-[M02.1](research/M02_1_ACCEPTANCE.md) is accepted within the scope stated in its record. This does not validate production integration. Deferred risks remain assigned to M03–M07. No new GitLab operations are authorized by this roadmap update. M03 is accepted as recorded in [M03 acceptance](domain/M03_ACCEPTANCE.md); this closes domain modeling and does not start or authorize M04.
+[M02.1](research/M02_1_ACCEPTANCE.md) is accepted within the scope stated in its record. This does not validate production integration. Deferred risks remain assigned to M03–M07. No new GitLab operations are authorized by this roadmap update. M03 is accepted as recorded in [M03 acceptance](domain/M03_ACCEPTANCE.md). The product owner separately authorized documentary M04.1 discovery; it does not authorize implementation or start M04.2–M04.7.
 
 ## Release progression and priorities
 

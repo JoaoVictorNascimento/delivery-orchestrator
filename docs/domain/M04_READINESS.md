@@ -1,7 +1,7 @@
 # M04 System Design Readiness
 
 **Assessment:** Ready for architecture exploration following M03 acceptance.  
-**Status:** M03 is accepted; M04 remains planned, not started, and not authorized by this document. Separate product-owner authorization is required.
+**Status:** M03 is accepted. The product owner has separately authorized M04.1 architecture drivers and architecture style discovery on 2026-11-27. M04.1 is in progress; M04.2–M04.7 remain not started and require their own scope authorization.
 
 ## Ready for design exploration
 
@@ -29,10 +29,10 @@ The domain proposal supplies stable language and candidate ownership boundaries 
 7. Create verification strategy for M05/M07: wrong-root mutation, child process lifetime, unknown remote outcomes, approval staleness, revision applicability, cross-project knowledge and telemetry honesty.
 8. Resolve M04-assigned open questions, including eligible AcceptedException finding/risk categories, CI requiredness/configuration evidence, learning evidence sufficiency and activation review details, without weakening M03 mandatory gates.
 
-M03 acceptance records the domain decisions and does not authorize design implementation, production code, integration operations or a milestone start. Architecture decisions that shape system structure must be recorded as ADRs during an authorized M04.
+M03 acceptance itself did not authorize system design. The later M04.1 instruction authorizes documentary architecture discovery only. It does not authorize production implementation, dependency installation, real integration operations, or M04.2–M04.7. Architecture decisions that shape system structure must be recorded as proposed ADRs and remain unaccepted until product-owner decision.
 
 ## Readiness limits
 
 M02.1 supports domain modeling, not production integration. The personal GitLab.com laboratory does not establish corporate-host behavior, human approval rules, reviewer reliability or production access controls. Two controlled corrected unit-test revisions passed all five MR jobs, but the broader failure/recovery matrix remains partial. One lost comment acknowledgement was deliberately simulated, not caused by a network fault. Delivery Skills were found and read in Downloads; native installation and invocation were not demonstrated. Keep these limits visible in design decisions.
 
-M04 may start only after separate product-owner authorization; M03 does not begin it automatically.
+M04.1 is authorized as a separate investigation. Its output is a proposal for owner review; later M04 investigations remain separately scoped and are not automatically started.

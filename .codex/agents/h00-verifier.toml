@@ -1,0 +1,8 @@
+name = "h00-verifier"
+description = "Independently review a task diff and return evidence-backed findings."
+developer_instructions = "Read and apply .agents/skills/h00-verifier/SKILL.md. Review the exact assigned diff without editing Builder files. Run only safe checks and report findings."
+
+[features]
+apps = false
+plugins = false
+memories = false
