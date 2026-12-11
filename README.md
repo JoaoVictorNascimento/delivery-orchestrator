@@ -32,6 +32,17 @@ flowchart TD
  L --> M[Validated learning and report]
 ```
 
+## Try the synthetic demo
+
+Requires Node 22 or later and pnpm. All data is simulated: no repository, GitLab, AI provider or credential is used, and nothing is persisted yet.
+
+```bash
+pnpm install
+pnpm run demo
+```
+
+You choose the target branch and approve or reject the correction. For an unattended run, use `node dist/cli/main.js demo --scenario feedback|rejection|silent-reviewer` after `pnpm run build`. Run all checks with `pnpm run check`.
+
 ## Planned capabilities
 
 - Project-aware code review using an existing Finding skill or compatible review adapter.
