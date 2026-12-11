@@ -1,8 +1,9 @@
 /** Control center over real HTTP: exposure (ADR-010), decisions (AC-16) and recovery (AC-11). */
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { type IncomingMessage, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeAgent } from '../src/adapters/fake/fakes.js';
 import { SqliteStore } from '../src/adapters/sqlite/store.js';
@@ -129,6 +130,19 @@ describe('exposure', () => {
       }
     }
     expect((await call('/', { headers: { host: `localhost:${server.port}` } })).status).toBe(200);
+  });
+
+  it('answers a malformed URL with the same Host check and headers, never a 500', async () => {
+    for (const path of ['/api/%E0%A4%A', '//[', '/%E0%A4%A', '/api//[']) {
+      for (const host of [`127.0.0.1:${server.port}`, 'evil.example']) {
+        const response = await call(path, { headers: { host } });
+        expect([path, host, response.status]).toEqual([path, host, host === 'evil.example' ? 403 : expect.any(Number)]);
+        expect(response.status).toBeLessThan(500);
+        expect(response.headers['x-frame-options']).toBe('DENY');
+        expect(response.text).not.toContain('the page');
+      }
+    }
+    expect((await call('/api/snapshot')).status).toBe(200);
   });
 
   it('refuses a foreign or opaque Origin, and a write without one, changing nothing', async () => {
@@ -404,6 +418,45 @@ describe('live state (AC-11)', () => {
     expect(await delivery(damaged)).toMatchObject({ commandable: false, scenario: null });
     expect(await delivery(healthy)).toMatchObject({ commandable: true });
     expect((await post(`/api/deliveries/${damaged}/cancel`, { revision: 2 })).status).toBe(409);
+  });
+
+  it('keeps serving the other deliveries when a stored record is unreadable', async () => {
+    const healthy = await start('feedback');
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await shutdown();
+    const db = new DatabaseSync(join(directory, 'deliveries.sqlite'));
+    db.prepare('INSERT INTO deliveries VALUES (?, ?, ?)').run('BAD-schema', 1, '{"schema":2}');
+    db.prepare('INSERT INTO deliveries VALUES (?, ?, ?)').run('BAD-json', 1, '{not json');
+    db.close();
+    await boot();
+    try {
+      const snapshotResponse = await call('/api/snapshot');
+      expect(snapshotResponse.status).toBe(200);
+      expect((JSON.parse(snapshotResponse.text) as StateSnapshot).deliveries.map((d) => d.id)).toEqual([healthy]);
+      await expect(center.poll()).resolves.toBeUndefined();
+      expect((await decide(healthy, 'select-target', { branch: 'main' })).status).toBe(204);
+      expect(errors).toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it('does not report completion when the evidence no longer allows it', async () => {
+    const id = await awaitingApproval();
+    expect((await decide(id, 'approve')).status).toBe(204);
+    await center.poll();
+    expect((await delivery(id)).state).toBe('MergeReady');
+    await shutdown();
+    // Replays the finding the evidence had before it passed.
+    const file = join(directory, 'worlds', `${id}.json`);
+    const world = JSON.parse(readFileSync(file, 'utf8')) as { scriptsLeft: number };
+    writeFileSync(file, JSON.stringify({ ...world, scriptsLeft: 2 }));
+    await boot();
+    const response = await decide(id, 'complete');
+    expect(response.status).toBe(409);
+    expect(response.text).toContain('not completed');
+    expect((await delivery(id)).state).not.toBe('Completed');
+    expect(await events(id, 'DeliveryCompleted')).toBe(0);
   });
 
   it('shuts down while a client is still connected', async () => {

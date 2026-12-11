@@ -108,6 +108,7 @@ function CommandNotice() {
   let message = '';
   if (sending) message = t('command.sending');
   else if (outcome?.kind === 'failed') message = t('command.failed', { message: outcome.message });
+  else if (outcome?.kind === 'conflict' && outcome.message) message = t('command.failed', { message: outcome.message });
   else if (outcome?.kind === 'done') message = t(outcome.id ? 'command.started' : 'command.done');
   else if (outcome) message = t(`command.${outcome.kind}`);
   // The region stays mounted so that its changes are announced.

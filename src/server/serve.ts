@@ -46,7 +46,10 @@ export async function serve(options: ServeOptions) {
     const controlCenter = new ControlCenter(directory, store);
     const token = accessToken(directory);
     const server = await startServer({ controlCenter, token, webDirectory, port });
-    const poller = setInterval(() => void controlCenter.poll(), pollMs);
+    const poller = setInterval(
+      () => controlCenter.poll().catch((error: unknown) => console.error('poll failed:', error instanceof Error ? error.message : error)),
+      pollMs,
+    );
     return {
       /** The token travels in the fragment, which is never sent to a server. */
       url: `http://${HOST}:${server.port}/#token=${token}`,

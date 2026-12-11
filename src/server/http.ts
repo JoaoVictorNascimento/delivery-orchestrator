@@ -89,19 +89,29 @@ export async function startServer(options: ServerOptions) {
   const app = Fastify({
     bodyLimit: 16 * 1024,
     forceCloseConnections: true,
+    // A URL Fastify cannot parse never reaches the hooks, so it gets the same checks here.
+    frameworkErrors: (_error, request, reply) => {
+      reply.headers(SECURITY_HEADERS);
+      const refusal = foreignHost(request.headers.host);
+      if (refusal) return fail(reply, 403, 'forbidden', refusal);
+      return fail(reply, 400, 'invalid', 'malformed URL');
+    },
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
   });
   app.removeContentTypeParser('text/plain');
 
-  app.addHook('onRequest', async (request, reply) => {
-    reply.headers(SECURITY_HEADERS);
+  /** A rebound DNS name reaches 127.0.0.1 but keeps its own Host. */
+  function foreignHost(host: string | undefined): string | undefined {
     const address = app.server.address();
     const listening = typeof address === 'object' && address ? address.port : port;
+    return host === `${HOST}:${listening}` || host === `localhost:${listening}` ? undefined : 'unexpected Host';
+  }
+
+  app.addHook('onRequest', async (request, reply) => {
+    reply.headers(SECURITY_HEADERS);
     const { host, origin } = request.headers;
-    // A rebound DNS name reaches 127.0.0.1 but keeps its own Host.
-    if (host !== `${HOST}:${listening}` && host !== `localhost:${listening}`) {
-      return fail(reply, 403, 'forbidden', 'unexpected Host');
-    }
+    const refusal = foreignHost(host);
+    if (refusal) return fail(reply, 403, 'forbidden', refusal);
     if (origin !== undefined && origin !== `http://${host}`) {
       return fail(reply, 403, 'forbidden', 'unexpected Origin');
     }
@@ -189,7 +199,12 @@ export async function startServer(options: ServerOptions) {
 
   // Client-side routes load the same page.
   app.get('/*', async (request, reply) => {
-    const path = new URL(request.url, 'http://localhost').pathname;
+    let path: string;
+    try {
+      path = new URL(request.url, 'http://localhost').pathname;
+    } catch {
+      return fail(reply, 404, 'not-found', 'not found');
+    }
     const asset = assets.get(path) ?? (extname(path) ? undefined : assets.get('/index.html'));
     if (!asset) return fail(reply, 404, 'not-found', 'not found');
     return reply.type(asset.type).send(asset.body);

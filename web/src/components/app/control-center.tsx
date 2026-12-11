@@ -17,7 +17,7 @@ function takeToken(): string {
 
 export type CommandOutcome =
   | { readonly kind: 'done'; readonly id?: string }
-  | { readonly kind: 'conflict' }
+  | { readonly kind: 'conflict'; readonly message?: string }
   | { readonly kind: 'unknown' }
   | { readonly kind: 'failed'; readonly message: string };
 
@@ -81,7 +81,8 @@ export function ControlCenterProvider({ children }: { children: ReactNode }) {
         if (response.ok) {
           result = { kind: 'done', ...(response.status === 201 ? ((await response.json()) as { id: string }) : {}) };
         } else if (response.status === 409) {
-          result = { kind: 'conflict' };
+          const { message } = (await response.json().catch(() => ({}))) as Partial<ApiError>;
+          result = { kind: 'conflict', ...(message ? { message } : {}) };
         } else {
           result = { kind: 'failed', message: ((await response.json()) as ApiError).message };
         }

@@ -54,8 +54,17 @@ export class ControlCenter {
     };
   }
 
+  /** Unreadable records are skipped and reported once, so one cannot take the center down. */
+  #list() {
+    return listDeliveries(this.#store, (id, error) => {
+      if (this.#unreadable.has(id)) return;
+      this.#unreadable.add(id);
+      console.error(`delivery ${id} is unreadable and is not shown:`, error instanceof Error ? error.message : error);
+    });
+  }
+
   snapshot(): StateSnapshot {
-    const deliveries = listDeliveries(this.#store).map((view): DeliveryDto => {
+    const deliveries = this.#list().map((view): DeliveryDto => {
       const synthetic = this.#open(view.id);
       const busy = this.#busy.has(view.id);
       return {
@@ -118,7 +127,13 @@ export class ControlCenter {
         case 'cancel':
           return delivery.cancel();
         case 'complete':
-          return delivery.complete();
+          return delivery.complete().then(() => {
+            // Completion re-reads the evidence and may decline; say so instead of reporting success.
+            const { state } = delivery.view();
+            if (state !== 'Completed') {
+              throw new DeliveryError(`not completed: the evidence changed and the delivery is now ${state}`);
+            }
+          });
       }
     });
   }
@@ -134,7 +149,7 @@ export class ControlCenter {
 
   async #pollOnce(): Promise<void> {
     const watched = (state: string) => state === 'Monitoring' || state === 'MergeReady';
-    for (const { id, state } of listDeliveries(this.#store)) {
+    for (const { id, state } of this.#list()) {
       const synthetic = this.#open(id);
       if (!synthetic || !watched(state)) continue;
       await this.#exclusive(
