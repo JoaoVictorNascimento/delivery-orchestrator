@@ -1,17 +1,19 @@
-# M04.1 Architecture Drivers & Architecture Style — Acceptance Proposal
+# M04.1 Architecture Drivers & Architecture Style — Acceptance Record
 
-**Status:** PROPOSED FOR PRODUCT-OWNER REVIEW; not accepted.  
-**Milestone:** M04.1 only.  
-**Authorized:** Documentary investigation, 2026-11-27.  
+**Status:** ACCEPTED BY THE PRODUCT OWNER on 2026-12-11.
+**Milestone:** M04.1 only.
+**Authorized:** Documentary investigation, 2026-11-27.
 **Prerequisite:** M03 accepted; see [M03 record](../domain/M03_ACCEPTANCE.md).
 
-## Proposed disposition
+**Acceptance boundary:** the product owner accepted the M04.1 milestone and, on 2026-12-11, decisions D-01 to D-09 (D-07 amended to include a Claude adapter) as recorded in the [decision catalog](M04_1_DECISION_CATALOG.md). This does not authorize M04.2–M04.7 or implementation.
 
-Recommend M04.1 acceptance after owner review of the architecture drivers, weighted style comparison, quality scenarios, proposed module/process boundaries, technology dispositions, C4 diagrams, risk/function catalogs and proposed ADRs. M04.1 acceptance would not accept individual ADRs automatically or authorize M04.2/M04.3/M04.4/M04.5/M04.6/M04.7. Owner approval is a separate action.
+## Recorded disposition
+
+The product owner accepted M04.1 after review of the architecture drivers, weighted style comparison, quality scenarios, proposed module/process boundaries, technology dispositions, C4 diagrams, risk/function catalogs and proposed ADRs. The independent review and documentary validations are recorded below.
 
 ## Gate assessment
 
-`PASS` means the documentary deliverable and its stated review were completed; it is not implementation or runtime evidence. Product-owner acceptance remains a separate pending decision regardless of gate status.
+`PASS` means the documentary deliverable and its stated review were completed; it is not implementation or runtime evidence. Product-owner acceptance of the M04.1 milestone is recorded separately above.
 
 | M04.1 gate | Status | Evidence / boundary |
 |---|---|---|
@@ -26,9 +28,9 @@ Recommend M04.1 acceptance after owner review of the architecture drivers, weigh
 | Communication/data ownership documented | PASS | Module architecture distinguishes commands/facts/notifications/durable activity/UI events; [data ownership](DATA_OWNERSHIP.md) records logical owner, lifetime, consistency, sensitivity, recovery and transaction implications without schemas. |
 | Preliminary C4 L1/L2/L3 diagrams produced | PASS | [System Context](diagrams/SYSTEM_CONTEXT.md), [Container](diagrams/CONTAINER_DIAGRAM.md), and [Component](diagrams/COMPONENT_DIAGRAM.md) align to Option 1; all marked conceptual. |
 | Architecture risks and fitness functions proposed | PASS | [19 architecture risks](ARCHITECTURE_RISKS.md) and [19 future fitness functions](ARCHITECTURE_FITNESS_FUNCTIONS.md), each with evidence/owner/validation or enforcement type. No response claimed mitigated. |
-| Consequential ADRs documented as proposals | PASS | [Eight ADRs](adr/README.md) include context, drivers, alternatives, recommendation, consequences, risk, evidence, validation, related decisions and revisit conditions. All remain PROPOSED. |
+| Consequential ADRs documented as proposals | PASS | [Eight ADRs](adr/README.md) include context, drivers, alternatives, recommendation, consequences, risk, evidence, validation, related decisions and revisit conditions. All were PROPOSED at review time and accepted later. |
 | Independent architecture review | PASS | [Review record](ARCHITECTURE_REVIEW.md) records one corrected safety claim and two documentation clarifications; no blocking issue remains for product-owner review. |
-| Product-owner decisions explicit; M04.2 not started | PASS | [Decision catalog](M04_1_DECISION_CATALOG.md), [open questions](M04_1_OPEN_QUESTIONS.md), [M04.2 readiness](M04_2_READINESS.md). Recommendations require approval; M04.2 is not authorized. |
+| Decisions and authorization limits explicit; M04.2 not started | PASS | [Decision catalog](M04_1_DECISION_CATALOG.md), [open questions](M04_1_OPEN_QUESTIONS.md), [M04.2 readiness](M04_2_READINESS.md). The product owner accepted the M04.1 milestone; D-01 to D-09 were accepted later; M04.2 is not authorized. |
 | No production implementation/operations | PASS | No production code/dependencies/database/credentials/remote GitLab actions/commit/push were performed. |
 
 ## Validation performed
@@ -40,6 +42,6 @@ Recommend M04.1 acceptance after owner review of the architecture drivers, weigh
 
 ## Unresolved questions and next milestone
 
-M04.1 decisions D-01 through D-09 require product-owner disposition as listed in [M04_1_DECISION_CATALOG.md](M04_1_DECISION_CATALOG.md). Storage/transaction design belongs M04.3; process/security belongs M04.2; workflow/recovery belongs M04.4; API/MCP/integration communication belongs M04.5; observability/retention/normalization belongs M04.6; consolidation and accepted ADR review belongs M04.7.
+Decisions D-01 through D-09 are accepted as listed in [M04_1_DECISION_CATALOG.md](M04_1_DECISION_CATALOG.md). Storage/transaction design belongs M04.3; process/security belongs M04.2; workflow/recovery belongs M04.4; API/MCP/integration communication belongs M04.5; observability/retention/normalization belongs M04.6; consolidation and accepted ADR review belongs M04.7.
 
-The architecture style recommendation is provisional. Do not begin M04.2 or implementation until M04.1 is reviewed and the product owner separately authorizes the next scope.
+The conditions recorded on ADR-004 and ADR-008 remain. M04.2 and implementation do not begin without separate product-owner authorization for those scopes.

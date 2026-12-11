@@ -1,11 +1,11 @@
 # M04.1 Architecture Discovery
 
-**Status:** Proposed architecture baseline for product-owner review.  
+**Status:** M04.1 documentary milestone accepted; D-01 to D-09 and ADR-001 to ADR-008 accepted on 2026-12-11.
 **Scope:** M04.1 — Architecture Drivers & Architecture Style.  
 **Authorized:** Documentary architecture exploration only, 2026-11-27.  
 **Out of scope:** Production implementation and M04.2–M04.7 execution.
 
-M03 is accepted. Its domain model and product-owner decisions are input constraints, not suggestions to be reopened. This folder records architecture hypotheses and proposed ADRs; no proposed ADR is accepted by virtue of appearing here.
+M03 is accepted. Its domain model and product-owner decisions are input constraints, not suggestions to be reopened. This folder records architecture hypotheses and ADRs; no ADR is accepted merely by appearing here.
 
 ## Reading map
 
@@ -20,8 +20,8 @@ M03 is accepted. Its domain model and product-owner decisions are input constrai
 - [Architecture fitness functions](ARCHITECTURE_FITNESS_FUNCTIONS.md): future checks and enforcement types; none implemented in M04.1.
 - [Open questions](M04_1_OPEN_QUESTIONS.md) and [product-owner decision catalog](M04_1_DECISION_CATALOG.md): M04.1 approval and future-investigation handoffs.
 - [Independent architecture review](ARCHITECTURE_REVIEW.md): findings, dispositions and review limits.
-- [M04.1 acceptance proposal](M04_1_ACCEPTANCE.md) and [M04.2 readiness](M04_2_READINESS.md).
-- [Proposed ADRs](adr/README.md): consequential recommendations with dependencies and revisit conditions.
+- [M04.1 acceptance record](M04_1_ACCEPTANCE.md) and [M04.2 readiness](M04_2_READINESS.md).
+- [ADRs](adr/README.md): consequential recommendations with dependencies and revisit conditions.
 
 ## Evidence boundary
 

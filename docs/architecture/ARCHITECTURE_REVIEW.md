@@ -16,10 +16,14 @@
 
 - The eight accepted M03 decisions are reflected consistently; the review found no reason to reopen them.
 - Style-score arithmetic is correct; the ratings remain comparative judgments, not measurements.
-- Proposed ADRs remain `PROPOSED`, M04.2 remains unauthorized, and product-owner approval remains outstanding.
+- Proposed ADRs remain `PROPOSED`, and M04.2 remained unauthorized at the time of this review.
 - The technology and topology recommendations preserve the documented limits of macOS-only feasibility work, selected CLI/API versions and the personal GitLab.com lab.
 - No other blocking coverage or consistency issue was identified in the reviewed materials.
 
 ## Review limits
 
 This is an independent document review, not a formal ATAM, threat model, code review, implementation test, runtime validation or product-owner acceptance. Proposed targets still require owner disposition and later verification.
+
+## Subsequent product-owner decision
+
+On 2026-12-11, the product owner accepted the M04.1 documentary milestone. This later milestone acceptance does not change the review findings or accept any individual proposed ADR. The product owner then accepted D-01 to D-09 on 2026-12-11, adding a Claude adapter to D-07; this review did not assess that addition. M04.2 still requires separate scope authorization.

@@ -1,6 +1,6 @@
 # ADR-006: Fastify as a Thin HTTP Adapter Candidate
 
-- Status: **PROPOSED**
+- Status: **ACCEPTED** by the product owner on 2026-12-11
 - Date: 2026-11-27
 - Decision owners: Product owner; architecture owner
 

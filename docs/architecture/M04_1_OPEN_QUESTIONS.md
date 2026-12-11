@@ -1,6 +1,6 @@
 # M04.1 Open Questions and Investigation Handoffs
 
-These questions preserve uncertainty; their presence does not authorize later work. M04.1 was authorized as documentary discovery only. Product-owner approval of its proposals is a separate decision.
+These questions preserve uncertainty; their presence does not authorize later work. The product owner accepted M04.1 as documentary discovery on 2026-12-11; M041-Q01 to Q07 below were resolved on 2026-12-11 by the acceptance of D-01 to D-09 (Q07 amended to include Claude Code).
 
 ## M04.1 product-owner decisions
 

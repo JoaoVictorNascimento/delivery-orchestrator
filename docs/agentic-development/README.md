@@ -21,4 +21,4 @@ This is an approved, incremental, tool-independent engineering workstream for re
 
 The owner approved H00 Foundation implementation after the 2026-11-29 audit. The repository now contains a minimal context index, role skills, templates, and local checks. This is engineering infrastructure, not product implementation or a production quality gate. Existing product milestones and user changes remain authoritative.
 
-The owner confirmed the eight bounded contexts documented by accepted M03 and superseded the earlier seven-module wording. M04.1 ADRs remain PROPOSED. H00 stays separate from the product roadmap.
+The owner confirmed the eight bounded contexts documented by accepted M03 and superseded the earlier seven-module wording. M04.1 ADRs were accepted on 2026-12-11. H00 stays separate from the product roadmap.

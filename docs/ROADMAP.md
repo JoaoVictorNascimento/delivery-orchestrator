@@ -1,6 +1,6 @@
 # Roadmap
 
-**Updated:** 2026-11-27. Status reflects product-owner milestone decisions and documentation evidence, not production implementation or release verification.
+**Updated:** 2026-12-11. Status reflects product-owner milestone decisions and documentation evidence, not production implementation or release verification.
 
 | Milestone | Deliverable | Status |
 |---|---|---|
@@ -9,7 +9,7 @@
 | M02 | UX, brand, 13 screens, integrated prototype and design documentation | Complete for product design and UX; implementation validation remains future work |
 | M02.1 | Technical feasibility and data availability | Accepted with deferred risks; see [acceptance record](research/M02_1_ACCEPTANCE.md) |
 | M03 | Domain model, glossary, invariants, state machine and events | Accepted; domain modeling closed |
-| M04 | System design, C4, security, ADRs and verified integration choices | M04.1 architecture drivers/style investigation authorized and in progress; M04.2–M04.7 not started |
+| M04 | System design, C4, security, ADRs and verified integration choices | M04.1 and decisions D-01–D-09 accepted on 2026-12-11; M04.2–M04.7 not started and require separate scope authorization |
 | M05 | Shared contracts, ownership, agent orchestration and worktrees | Planned |
 | M06 | Parallel implementation of core, persistence, integrations, MCP, worker, dashboard and learning | Planned |
 | M07 | Integration, independent QA, recovery, security and accessibility tests | Planned |
@@ -22,7 +22,7 @@ See [acceptance record](design/M02_ACCEPTANCE.md). The product owner approved al
 
 ## Technical gate
 
-[M02.1](research/M02_1_ACCEPTANCE.md) is accepted within the scope stated in its record. This does not validate production integration. Deferred risks remain assigned to M03–M07. No new GitLab operations are authorized by this roadmap update. M03 is accepted as recorded in [M03 acceptance](domain/M03_ACCEPTANCE.md). The product owner separately authorized documentary M04.1 discovery; it does not authorize implementation or start M04.2–M04.7.
+[M02.1](research/M02_1_ACCEPTANCE.md) is accepted within the scope stated in its record. This does not validate production integration. Deferred risks remain assigned to M03–M07. No new GitLab operations are authorized by this roadmap update. M03 is accepted as recorded in [M03 acceptance](domain/M03_ACCEPTANCE.md). The product owner accepted the documentary M04.1 milestone on 2026-12-11. D-01–D-09 (ADR-001–008) are accepted, with a Claude adapter added to the provider set. This does not authorize implementation or start M04.2–M04.7; each later scope requires separate authorization.
 
 ## Release progression and priorities
 

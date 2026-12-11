@@ -1,6 +1,6 @@
 # ADR-008: Synchronous Use Cases by Default, Selective Fact Notifications
 
-- Status: **PROPOSED — persistence semantics deferred**
+- Status: **ACCEPTED** by the product owner on 2026-12-11 — persistence semantics deferred
 - Date: 2026-11-27
 - Decision owners: Product owner; architecture owner
 

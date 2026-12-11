@@ -1,12 +1,12 @@
 # ADR-007: Explicit Capability-Aware Provider Adapters, Not a Plugin Marketplace
 
-- Status: **PROPOSED**
+- Status: **ACCEPTED** by the product owner on 2026-12-11
 - Date: 2026-11-27
 - Decision owners: Product owner; architecture owner
 
 ## Context
 
-The first release targets Cursor, Codex and GitLab, with external reviewer/CI behavior varying by host, version and permission. M02.1 demonstrated selected CLI/API cases but also capability gaps, independent credentials, missing fields and version-sensitive behavior. No general plugin ecosystem is an approved product requirement.
+The first release targets Cursor, Codex, Claude Code and GitLab, with external reviewer/CI behavior varying by host, version and permission. M02.1 demonstrated selected CLI/API cases but also capability gaps, independent credentials, missing fields and version-sensitive behavior. No general plugin ecosystem is an approved product requirement.
 
 ## Decision drivers and constraints
 
@@ -21,9 +21,11 @@ AD-03/07/08/12/14/17; preserve provider-neutral business semantics where current
 
 ## Decision
 
-Recommend **small explicit provider adapters only at demonstrated variability boundaries** (Cursor/Codex execution, Git/GitLab transport/evidence, CI/reviewer result mapping). Each adapter reports support/verification/permission/version/freshness distinctly; core consumes provider-independent safe outcomes and evidence references. CLI, REST, MCP and SSH/Git remain separate capabilities even when they authenticate as the same person.
+Recommend **small explicit provider adapters only at demonstrated variability boundaries** (Cursor/Codex/Claude Code execution, Git/GitLab transport/evidence, CI/reviewer result mapping). Each adapter reports support/verification/permission/version/freshness distinctly; core consumes provider-independent safe outcomes and evidence references. CLI, REST, MCP and SSH/Git remain separate capabilities even when they authenticate as the same person.
 
 Do not design runtime-loaded plugins, arbitrary provider code, marketplace, generalized adapter SDK or a universal webhook bus in M04.1. Add a new provider when a real feature, safe capability proof, maintenance owner and test evidence exist. GitHub remains future optional hosting.
+
+**Owner amendment (2026-12-11):** a Claude adapter (Claude Code) is part of the adapter set. M02.1 did not exercise Claude Code, so its capabilities are **unverified**: the adapter reports them as such and uses the manual fallback until feasibility evidence and tests exist.
 
 ## Consequences and trade-offs
 

@@ -1,6 +1,6 @@
 # ADR-004: One Local Coordinator with Supervised Tool Children
 
-- Status: **PROPOSED — conditional on M04.2/M04.4**
+- Status: **ACCEPTED** by the product owner on 2026-12-11 — conditional: repository writes and provider execution wait for the M04.2/M04.4 safety and recovery findings
 - Date: 2026-11-27
 - Decision owners: Product owner; security owner; architecture owner
 

@@ -1,6 +1,6 @@
 # Architecture Overview — M04.1
 
-**Status:** Proposed for product-owner review. No ADR is accepted.  
+**Status:** Architecture decisions accepted by the product owner on 2026-12-11; safety and persistence conditions remain open.
 **Decision date for evidence snapshot:** 2026-11-27.
 
 ## Purpose and boundaries
@@ -145,4 +145,4 @@ This was a lightweight driver and trade-off review, not a formal ATAM evaluation
 
 Driver/quality mappings are in [quality scenarios](QUALITY_ATTRIBUTE_SCENARIOS.md). Proposed dependency and data ownership are in [module architecture](MODULE_ARCHITECTURE.md) and [data ownership](DATA_OWNERSHIP.md). [Technology candidates](TECHNOLOGY_EVALUATION.md), [process topology](PROCESS_TOPOLOGY.md), [risks](ARCHITECTURE_RISKS.md), [fitness functions](ARCHITECTURE_FITNESS_FUNCTIONS.md), and [open questions](M04_1_OPEN_QUESTIONS.md) specify where this recommendation remains conditional.
 
-The authorized M04.1 work produces recommendations only. See [proposed ADRs](adr/README.md) and [M04.1 acceptance proposal](M04_1_ACCEPTANCE.md) for owner decisions and unresolved gates.
+The product owner accepted M04.1 and the ADRs on 2026-12-11. See the [ADRs](adr/README.md) and the [M04.1 acceptance record](M04_1_ACCEPTANCE.md) for the decision boundary and unresolved gates.

@@ -1,13 +1,13 @@
 # M04.2 Security & Process Isolation Readiness
 
-**Assessment:** Ready to prepare after M04.1 proposal review.  
-**Status:** M04.2 is not authorized or started. The product owner authorized M04.1 only; M04.2 requires a separate scope authorization.  
+**Assessment:** M04.1 accepted; M04.2 is ready for separate scope authorization.
+**Status:** M04.2 is not authorized or started. Acceptance of M04.1 did not authorize M04.2; it requires a separate scope authorization.
 **Scope:** Security threat model, repository/credential/process boundaries and verification strategy; no implementation authorized by this readiness note.
 
 ## Inputs available from M04.1
 
 - Accepted M03 domain invariants and Q01/Q02/Q03/Q07/Q08/Q13/Q19/Q20 decisions.
-- Proposed modular monolith and module/dependency map, all ADRs remain PROPOSED.
+- Proposed modular monolith and module/dependency map, ADR-001 to ADR-008 accepted on 2026-12-11.
 - Process option comparison and recommendation, conditional on successful M04.2/4 controls.
 - Risks R-01 to R-09, R-12, R-16 and R-17 are security/process critical/high; [risk register](ARCHITECTURE_RISKS.md).
 - Fitness functions FF-05/06/08/10/12/14/16/18 define later verification categories.
