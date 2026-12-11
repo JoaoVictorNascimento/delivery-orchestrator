@@ -249,6 +249,66 @@ describe('reconciling a blocked delivery', () => {
   });
 });
 
+describe('review findings', () => {
+  it('never overlaps two objects opened for the same delivery', async () => {
+    const world = setup();
+    const first = await toTargetChoice(world);
+    await first.selectTarget(requestId(first), 'main');
+    world.gitlab.scripts = [reviewFinding, passing];
+    const second = world.open();
+    const results = await Promise.allSettled([first.observe(), second.reconcile()]);
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'rejected']);
+    expect(effects(world).fixes).toBe(1);
+  });
+
+  it('does not push again when others built on top of a push whose result was lost', async () => {
+    const world = setup();
+    const delivery = await toTargetChoice(world);
+    world.killAfter(world.repository, 'push');
+    await expect(delivery.selectTarget(requestId(delivery), 'main')).rejects.toThrow('killed');
+    const ours = world.repository.revision;
+    world.repository.commits['theirs'] = { revision: 'theirs', parent: ours, contentId: 'x', branch: 'feature/synthetic' };
+    world.repository.remote['feature/synthetic'] = 'theirs';
+
+    const reopened = world.restart();
+    await reopened.reconcile();
+    expect(reopened.view().state).toBe('Blocked');
+    expect(world.repository.remote['feature/synthetic']).toBe('theirs');
+    expect(effects(world).pushes).toBe(1);
+  });
+
+  it('never overwrites a diverged remote branch on first publication', async () => {
+    const world = setup();
+    const delivery = await toTargetChoice(world);
+    world.repository.remote['feature/synthetic'] = 'someone-elses-commit';
+    await expect(delivery.selectTarget(requestId(delivery), 'main')).rejects.toThrow('non-fast-forward');
+    expect(delivery.view().state).toBe('Blocked');
+    expect(world.repository.remote['feature/synthetic']).toBe('someone-elses-commit');
+  });
+
+  it('pauses instead of asking approval when a correction changed nothing', async () => {
+    const world = setup();
+    const delivery = await toTargetChoice(world);
+    await delivery.selectTarget(requestId(delivery), 'main');
+    world.gitlab.scripts = [reviewFinding];
+    world.agent.fix = async () => {};
+    await delivery.observe();
+    expect(delivery.view()).toMatchObject({ state: 'Paused', interrupted: false });
+    expect(effects(world)).toMatchObject({ commits: 1, pushes: 1 });
+    await delivery.resume();
+    expect(delivery.view().state).toBe('Monitoring');
+  });
+
+  it('publishes work the developer had already committed', async () => {
+    const world = setup();
+    await world.repository.commit();
+    const delivery = await toTargetChoice(world);
+    await delivery.selectTarget(requestId(delivery), 'main');
+    expect(delivery.view().state).toBe('Monitoring');
+    expect(effects(world)).toMatchObject({ commits: 1, pushes: 1, mergeRequests: 1 });
+  });
+});
+
 describe('AC-09: duplicate and out-of-order evidence', () => {
   it('corrects once however often the old evidence is delivered', async () => {
     const world = setup();

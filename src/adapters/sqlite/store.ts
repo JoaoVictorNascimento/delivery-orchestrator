@@ -9,6 +9,26 @@ import type { DeliveryStore } from '../../application/ports.js';
 
 const SCHEMA_VERSION = 1;
 
+function openDatabase(file: string): DatabaseSync {
+  const db = new DatabaseSync(file);
+  try {
+    db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL');
+    const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
+    if (version === 0) {
+      db.exec(`BEGIN;
+        CREATE TABLE deliveries (id TEXT PRIMARY KEY, version INTEGER NOT NULL, record TEXT NOT NULL) STRICT;
+        PRAGMA user_version = ${SCHEMA_VERSION};
+        COMMIT`);
+    } else if (version !== SCHEMA_VERSION) {
+      throw new Error(`unsupported database schema ${version}`);
+    }
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
 export class SqliteStore implements DeliveryStore {
   readonly #lock: DatabaseSync;
   readonly #db: DatabaseSync;
@@ -22,17 +42,11 @@ export class SqliteStore implements DeliveryStore {
       this.#lock.close();
       throw new Error(`data directory ${directory} is in use by another process`, { cause: error });
     }
-    this.#db = new DatabaseSync(join(directory, 'deliveries.sqlite'));
-    this.#db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL');
-    const { user_version: version } = this.#db.prepare('PRAGMA user_version').get() as { user_version: number };
-    if (version === 0) {
-      this.#db.exec(`BEGIN;
-        CREATE TABLE deliveries (id TEXT PRIMARY KEY, version INTEGER NOT NULL, record TEXT NOT NULL) STRICT;
-        PRAGMA user_version = ${SCHEMA_VERSION};
-        COMMIT`);
-    } else if (version !== SCHEMA_VERSION) {
-      this.close();
-      throw new Error(`unsupported database schema ${version}`);
+    try {
+      this.#db = openDatabase(join(directory, 'deliveries.sqlite'));
+    } catch (error) {
+      this.#lock.close();
+      throw error;
     }
   }
 

@@ -6,7 +6,7 @@
 import { type Approval, type ApprovalBinding, sameBinding } from '../domain/approval.js';
 import { canTransition, DeliveryError, type DeliveryState } from '../domain/delivery.js';
 import { evaluateReadiness, type Finding, type Readiness } from '../domain/readiness.js';
-import type { Commit, MergeRequest, Ports, Snapshot } from './ports.js';
+import type { Commit, DeliveryStore, MergeRequest, Ports, Snapshot } from './ports.js';
 
 export const REVIEW_WINDOW_MS = 20 * 60 * 1000;
 export const MAX_CORRECTION_CYCLES = 5;
@@ -53,8 +53,8 @@ type Step =
   | { readonly kind: 'validate'; readonly next: Next }
   | { readonly kind: 'publish' }
   | { readonly kind: 'commit'; readonly authorized: Snapshot }
-  | { readonly kind: 'push'; readonly commit: Commit }
-  | { readonly kind: 'merge-request'; readonly commit: Commit };
+  | { readonly kind: 'push'; readonly revision: string; readonly branch: string }
+  | { readonly kind: 'merge-request'; readonly revision: string; readonly branch: string };
 
 interface DeliveryRecord {
   readonly schema: 1;
@@ -91,10 +91,12 @@ const newRecord = (projectId: string): DeliveryRecord => ({
   events: [],
 });
 
+/** Shared by every object for the same delivery, so that their commands never overlap. */
+const queues = new WeakMap<DeliveryStore, Map<string, Promise<unknown>>>();
+
 export class Delivery {
   #r: DeliveryRecord;
   #version = 0;
-  #queue: Promise<unknown> = Promise.resolve();
 
   /** Opens the stored delivery with this id, or a new one. Opening has no effects. */
   constructor(
@@ -310,9 +312,9 @@ export class Delivery {
       case 'commit':
         return this.#commit(step.authorized);
       case 'push':
-        return this.#push(step.commit);
+        return this.#push(step.revision, step.branch);
       case 'merge-request':
-        return this.#openMergeRequest(step.commit);
+        return this.#openMergeRequest(step.revision, step.branch);
     }
   }
 
@@ -388,6 +390,11 @@ export class Delivery {
     const validated = await this.#validate();
     if (!validated) return;
     if (next === 'approval') {
+      if (!validated.uncommitted && validated.baseRevision === this.#r.publishedRevision) {
+        this.#r.step = undefined;
+        this.#pause('the correction produced no change to publish');
+        return;
+      }
       this.#requestApproval(validated);
       return;
     }
@@ -425,6 +432,11 @@ export class Delivery {
     } else if (current.contentId !== authorized.contentId || current.branch !== authorized.branch) {
       this.#r.step = { kind: 'publish' }; // authorization no longer applies
       return;
+    } else if (!current.uncommitted) {
+      // The authorized content is already committed: publish HEAD as it is.
+      this.#r.approval = undefined;
+      this.#r.step = { kind: 'push', revision: current.baseRevision, branch: current.branch };
+      return;
     } else {
       commit = await this.ports.repository.commit();
     }
@@ -438,26 +450,25 @@ export class Delivery {
       return;
     }
     this.#r.approval = undefined;
-    this.#r.step = { kind: 'push', commit };
+    this.#r.step = { kind: 'push', revision: commit.revision, branch: commit.branch };
   }
 
-  async #push(commit: Commit): Promise<void> {
-    const remote = await this.ports.repository.remoteHead(commit.branch);
-    if (remote !== commit.revision) {
+  async #push(revision: string, branch: string): Promise<void> {
+    if (!(await this.ports.repository.remoteContains(branch, revision))) {
       const published = this.#r.publishedRevision;
-      if (published !== undefined && remote !== published) {
+      if (published !== undefined && (await this.ports.repository.remoteHead(branch)) !== published) {
         this.#block('remote branch no longer holds the last published revision; nothing was pushed');
         return;
       }
-      await this.ports.repository.push({ revision: commit.revision, sourceBranch: commit.branch });
+      await this.ports.repository.push({ revision, sourceBranch: branch });
     }
-    this.#r.publishedRevision = commit.revision;
-    this.#r.step = { kind: 'merge-request', commit };
+    this.#r.publishedRevision = revision;
+    this.#r.step = { kind: 'merge-request', revision, branch };
   }
 
   /** Looks for the merge request first, so a lost response never duplicates it. */
-  async #openMergeRequest(commit: Commit): Promise<void> {
-    const request = { sourceBranch: commit.branch, target: this.#r.target! };
+  async #openMergeRequest(revision: string, branch: string): Promise<void> {
+    const request = { sourceBranch: branch, target: this.#r.target! };
     const existing = await this.ports.gitlab.findMergeRequest(request);
     const known = this.#r.mergeRequest;
     if (known && existing?.iid !== known.iid) {
@@ -468,7 +479,7 @@ export class Delivery {
     if (
       mergeRequest.sourceBranch !== request.sourceBranch ||
       mergeRequest.target !== request.target ||
-      mergeRequest.headRevision !== commit.revision
+      mergeRequest.headRevision !== revision
     ) {
       this.#block('merge request does not match the published branch, target and revision');
       return;
@@ -477,12 +488,14 @@ export class Delivery {
     this.#r.monitoringSince = this.ports.now();
     this.#r.readiness = undefined;
     this.#r.step = undefined;
-    this.#move('Monitoring', 'PublicationConfirmed', commit.revision);
+    this.#move('Monitoring', 'PublicationConfirmed', revision);
   }
 
   /** Serializes commands so a decision cannot be applied twice (FR-20). */
   #run(command: () => Promise<void>): Promise<void> {
-    const next = this.#queue.then(async () => {
+    const byId = queues.get(this.ports.store) ?? new Map<string, Promise<unknown>>();
+    queues.set(this.ports.store, byId);
+    const next = (byId.get(this.id) ?? Promise.resolve()).then(async () => {
       this.#load();
       try {
         await command();
@@ -500,7 +513,10 @@ export class Delivery {
         throw error;
       }
     });
-    this.#queue = next.catch(() => undefined);
+    byId.set(
+      this.id,
+      next.catch(() => undefined),
+    );
     return next;
   }
 

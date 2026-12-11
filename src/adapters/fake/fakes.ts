@@ -23,7 +23,9 @@ export class FakeRepository implements RepositoryPort {
   readonly remote: Record<string, string> = {};
 
   async inspect() {
-    return { contentId: hash(this.content), baseRevision: this.revision, branch: this.branch };
+    const contentId = hash(this.content);
+    const committed = this.commits[this.revision]?.contentId ?? hash('');
+    return { contentId, baseRevision: this.revision, branch: this.branch, uncommitted: contentId !== committed };
   }
 
   async runChecks() {
@@ -31,6 +33,7 @@ export class FakeRepository implements RepositoryPort {
   }
 
   async commit() {
+    if (!(await this.inspect()).uncommitted) throw new Error('nothing to commit');
     const contentId = hash(this.content);
     const parent = this.revision;
     const revision = hash(`${parent}:${contentId}`);
@@ -48,8 +51,19 @@ export class FakeRepository implements RepositoryPort {
     return this.remote[branch];
   }
 
+  async remoteContains(branch: string, revision: string) {
+    return this.#buildsOn(this.remote[branch], revision);
+  }
+
+  #buildsOn(head: string | undefined, revision: string): boolean {
+    for (let at = head; at !== undefined; at = this.commits[at]?.parent) if (at === revision) return true;
+    return false;
+  }
+
   async push({ revision, sourceBranch }: { revision: string; sourceBranch: string }) {
     if (!this.commits[revision]) throw new Error('unknown revision');
+    const head = this.remote[sourceBranch];
+    if (head !== undefined && !this.#buildsOn(revision, head)) throw new Error('non-fast-forward');
     this.remote[sourceBranch] = revision;
     this.pushed.push(revision);
   }

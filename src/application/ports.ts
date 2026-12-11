@@ -5,6 +5,8 @@ export interface Snapshot {
   readonly contentId: string;
   readonly baseRevision: string;
   readonly branch: string;
+  /** Whether the working copy differs from HEAD. */
+  readonly uncommitted: boolean;
 }
 
 export interface Commit {
@@ -22,7 +24,9 @@ export interface RepositoryPort {
   /** The commit at HEAD, used to tell whether an interrupted commit happened. */
   head(): Promise<Commit | undefined>;
   remoteHead(branch: string): Promise<string | undefined>;
-  /** Normal push only. There is deliberately no force or merge operation. */
+  /** Whether the remote branch is at `revision` or already builds on it. */
+  remoteContains(branch: string, revision: string): Promise<boolean>;
+  /** Normal push only: a non-fast-forward is refused. There is deliberately no force or merge operation. */
   push(request: { revision: string; sourceBranch: string }): Promise<void>;
 }
 
@@ -39,6 +43,7 @@ export interface MergeRequest {
   readonly headRevision: string;
 }
 
+/** Adapters must report `headRevision` only once GitLab has processed the last push. */
 export interface GitLabPort {
   listBranches(): Promise<readonly string[]>;
   /** The open merge request for this pair, if any. Always asked before creating one. */
