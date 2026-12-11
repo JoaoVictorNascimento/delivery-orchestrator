@@ -1,4 +1,4 @@
-/** Delivery lifecycle, following docs/domain/STATE_MACHINES.md (S1 subset). */
+/** Delivery lifecycle, following docs/domain/STATE_MACHINES.md (subset). */
 export type DeliveryState =
   | 'Created'
   | 'Active'
@@ -17,7 +17,7 @@ const TRANSITIONS: Record<DeliveryState, readonly DeliveryState[]> = {
   Monitoring: ['Active', 'MergeReady', 'Paused', 'Blocked', 'Cancelled'],
   MergeReady: ['Monitoring', 'Completed', 'Blocked', 'Cancelled'],
   Paused: ['Monitoring', 'Blocked', 'Cancelled'],
-  Blocked: ['Cancelled'],
+  Blocked: ['Active', 'Cancelled'], // Active only through reconciliation
   Completed: [],
   Cancelled: [],
 };

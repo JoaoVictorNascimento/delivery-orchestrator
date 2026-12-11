@@ -1,4 +1,4 @@
-/** Outbound ports (ADR-002). S1 implements them with fakes only. */
+/** Outbound ports (ADR-002). Git, GitLab and agents are still fakes only. */
 import type { Evidence, Finding } from '../domain/readiness.js';
 
 export interface Snapshot {
@@ -7,11 +7,21 @@ export interface Snapshot {
   readonly branch: string;
 }
 
+export interface Commit {
+  readonly revision: string;
+  readonly parent: string;
+  readonly contentId: string;
+  readonly branch: string;
+}
+
 export interface RepositoryPort {
   inspect(): Promise<Snapshot>;
   runChecks(): Promise<{ contentId: string; passed: boolean }>;
   /** Commits the working content and reports what was actually committed, and where. */
-  commit(): Promise<{ revision: string; parent: string; contentId: string; branch: string }>;
+  commit(): Promise<Commit>;
+  /** The commit at HEAD, used to tell whether an interrupted commit happened. */
+  head(): Promise<Commit | undefined>;
+  remoteHead(branch: string): Promise<string | undefined>;
   /** Normal push only. There is deliberately no force or merge operation. */
   push(request: { revision: string; sourceBranch: string }): Promise<void>;
 }
@@ -31,11 +41,20 @@ export interface MergeRequest {
 
 export interface GitLabPort {
   listBranches(): Promise<readonly string[]>;
-  createOrGetMergeRequest(request: { sourceBranch: string; target: string }): Promise<MergeRequest>;
+  /** The open merge request for this pair, if any. Always asked before creating one. */
+  findMergeRequest(request: { sourceBranch: string; target: string }): Promise<MergeRequest | undefined>;
+  createMergeRequest(request: { sourceBranch: string; target: string }): Promise<MergeRequest>;
   getEvidence(mergeRequest: MergeRequest): Promise<Evidence>;
 }
 
+/** Durable delivery records. `save` rejects a stale `expectedVersion` (0 means new). */
+export interface DeliveryStore {
+  load(id: string): { version: number; record: unknown } | undefined;
+  save(id: string, expectedVersion: number, record: unknown): number;
+}
+
 export interface Ports {
+  readonly store: DeliveryStore;
   readonly repository: RepositoryPort;
   readonly agent: AgentPort;
   readonly gitlab: GitLabPort;
