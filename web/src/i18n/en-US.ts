@@ -104,6 +104,7 @@ export const enUS = {
   details: {
     eyebrow: 'Delivery',
     notFound: 'No delivery with this id.',
+    arriving: 'Waiting for the new delivery to arrive.',
     back: 'Back to overview',
     project: 'Project',
     source: 'Source branch',
@@ -217,7 +218,7 @@ export const enUS = {
     done: 'Recorded.',
     started: 'Synthetic delivery started.',
     conflict: 'Not applied: the request was already decided or the delivery changed.',
-    unknown: 'No answer from the server: the outcome is unknown. Check the state after reconnecting.',
+    unknown: 'No answer from the server: the outcome is unknown. Check the state before trying again.',
     failed: 'Not applied: {message}',
   },
 } as const;

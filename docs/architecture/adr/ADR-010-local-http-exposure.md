@@ -16,7 +16,7 @@ The control center needs to read delivery state live and to record human decisio
 - The token is 256 random bits kept in the data directory (mode `0600`) and printed in the link's fragment, which is not sent to servers. The page moves it to `sessionStorage` and removes it from the address bar.
 - Responses set a same-origin content security policy and refuse framing. Static files are read once at startup; a request path is never turned into a file path.
 - Live state is a server-sent event stream read with `fetch` (`EventSource` cannot send the header). Each connection and each visible change sends the **full snapshot**; heartbeats let the page detect silence and mark what it shows as stale.
-- A decision names its pending request; `resume`, `reconcile`, `cancel` and `complete` quote the number of events the person saw. Either way a stale or repeated command is refused with `409`.
+- A decision names its pending request; `resume`, `reconcile`, `cancel` and `complete` quote the number of events the person saw. Either way a stale or repeated command is refused with `409`. Readiness read by a poll adds no event; `complete` reads the evidence again itself.
 
 ## Alternatives
 

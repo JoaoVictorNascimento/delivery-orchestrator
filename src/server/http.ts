@@ -9,10 +9,11 @@ import { extname, join, relative, sep } from 'node:path';
 import Fastify, { type FastifyReply } from 'fastify';
 import { SCENARIO_IDS, type ScenarioId } from '../adapters/fake/scenarios.js';
 import { DeliveryError } from '../domain/delivery.js';
-import { type ApiError, type Command, FEEDBACK_MAX_LENGTH, type StateSnapshot } from './api.js';
+import { type ApiError, type Command, FEEDBACK_MAX_LENGTH } from './api.js';
 import { type ControlCenter, UnknownDelivery } from './control-center.js';
 
 export const HOST = '127.0.0.1';
+const MAX_UNREAD_BYTES = 4 * 1024 * 1024;
 
 const SECURITY_HEADERS = {
   'content-security-policy':
@@ -137,23 +138,31 @@ export async function startServer(options: ServerOptions) {
 
       /** Each connection starts with the full state, so reconnecting recovers everything. */
       api.get('/events', (request, reply) => {
-        const snapshot = controlCenter.snapshot();
         reply.hijack();
         const stream = reply.raw;
         stream.writeHead(200, { ...SECURITY_HEADERS, 'content-type': 'text/event-stream; charset=utf-8' });
-        const send = (event: string, data: unknown) => stream.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-        const publish = (state: StateSnapshot) => send('state', state);
-        publish(snapshot);
-        const unsubscribe = controlCenter.subscribe(publish);
-        const heartbeat = setInterval(() => send('heartbeat', {}), heartbeatMs);
+        let unsubscribe = () => {};
+        let heartbeat: NodeJS.Timeout | undefined;
         const end = () => {
           clearInterval(heartbeat);
           unsubscribe();
           streams.delete(end);
           stream.end();
         };
+        const send = (event: string, data: unknown) => {
+          // A client that stopped reading is dropped; it gets the full state when it reconnects.
+          if (stream.writableLength > MAX_UNREAD_BYTES) return void stream.destroy();
+          stream.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        };
         streams.add(end);
         request.raw.on('close', end);
+        try {
+          unsubscribe = controlCenter.subscribe((state) => send('state', state));
+          heartbeat = setInterval(() => send('heartbeat', {}), heartbeatMs);
+        } catch (error) {
+          console.error('could not read state:', error instanceof Error ? error.message : error);
+          end();
+        }
       });
 
       api.post<{ Body: { scenario: ScenarioId } }>(

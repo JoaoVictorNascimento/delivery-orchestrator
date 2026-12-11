@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs
 import { type IncomingMessage, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeAgent } from '../src/adapters/fake/fakes.js';
 import { SqliteStore } from '../src/adapters/sqlite/store.js';
 import type { DeliveryDto, ScenarioId, StateSnapshot } from '../src/server/api.js';
 import { ControlCenter } from '../src/server/control-center.js';
@@ -356,6 +357,53 @@ describe('live state (AC-11)', () => {
     expect((await decide(id, 'approve')).status).toBe(204);
     await center.poll();
     expect((await delivery(id)).state).toBe('MergeReady');
+  });
+
+  it('does not call work started by a poll interrupted', async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const original = FakeAgent.prototype.fix;
+    const slow = vi.spyOn(FakeAgent.prototype, 'fix').mockImplementation(async function (this: FakeAgent, ...args) {
+      await gate;
+      return original.apply(this, args);
+    });
+    try {
+      const id = await start('feedback');
+      await decide(id, 'select-target', { branch: 'main' });
+      const polling = center.poll();
+      await vi.waitFor(() => expect(slow).toHaveBeenCalled());
+      expect(await delivery(id)).toMatchObject({ state: 'Active', interrupted: false });
+      release();
+      await polling;
+    } finally {
+      slow.mockRestore();
+    }
+  });
+
+  it('gives each subscriber the current state, then only what changes for it', async () => {
+    const id = await start('feedback');
+    await decide(id, 'select-target', { branch: 'main' });
+    await decide(id, 'cancel');
+    const seen: StateSnapshot[] = [];
+    const unsubscribe = center.subscribe((state) => seen.push(state));
+    await center.poll();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(seen).toHaveLength(1);
+    await start('feedback');
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(seen.at(-1)!.deliveries).toHaveLength(2);
+    unsubscribe();
+  });
+
+  it('keeps serving when one synthetic world is damaged', async () => {
+    const damaged = await start('feedback');
+    const healthy = await start('feedback');
+    await shutdown();
+    writeFileSync(join(directory, 'worlds', `${damaged}.json`), 'not json');
+    await boot();
+    expect(await delivery(damaged)).toMatchObject({ commandable: false, scenario: null });
+    expect(await delivery(healthy)).toMatchObject({ commandable: true });
+    expect((await post(`/api/deliveries/${damaged}/cancel`, { revision: 2 })).status).toBe(409);
   });
 
   it('shuts down while a client is still connected', async () => {

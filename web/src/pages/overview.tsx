@@ -40,7 +40,7 @@ function StartDelivery() {
         disabled={!canDecide}
         onClick={() =>
           void start(scenario).then((outcome) => {
-            if (outcome.kind === 'done' && outcome.id) void navigate(`/deliveries/${outcome.id}`);
+            if (outcome.kind === 'done' && outcome.id) void navigate(`/deliveries/${outcome.id}`, { state: { justStarted: true } });
           })
         }
       >

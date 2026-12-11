@@ -2,7 +2,7 @@ import { cn } from 'cn';
 import { Check, Circle, LoaderCircle, type LucideIcon, OctagonAlert, UserRound } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams } from 'react-router';
+import { Link, useLocation, useParams } from 'react-router';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -154,9 +154,12 @@ function Validations({ delivery }: { delivery: DeliveryDto }) {
 export function DeliveryDetails() {
   const { t } = useTranslation();
   const { id } = useParams();
+  const justStarted = (useLocation().state as { justStarted?: boolean } | null)?.justStarted;
   const { snapshot } = useControlCenter();
   const delivery = snapshot?.deliveries.find((candidate) => candidate.id === id);
   if (!delivery) {
+    // The answer to the start can arrive before the state that includes it.
+    if (justStarted) return <p role="status">{t('details.arriving')}</p>;
     return (
       <p>
         {t('details.notFound')}{' '}

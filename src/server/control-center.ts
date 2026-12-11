@@ -21,14 +21,21 @@ export class UnknownDelivery extends Error {}
 
 type World = ReturnType<typeof createFakeWorld>;
 
+/** The version grows with every save, even one that changes nothing visible. */
+const fingerprint = (snapshot: StateSnapshot) =>
+  JSON.stringify(snapshot, (key, value: unknown) => (key === 'version' ? undefined : value));
+
 export class ControlCenter {
   readonly #store: DeliveryStore;
   readonly #worldDirectory: string;
   readonly #worlds = new Map<string, { world: World; scenario: ScenarioId }>();
   readonly #queues = new Map<string, Promise<unknown>>();
+  /** Deliveries with a command from a person running. */
   readonly #busy = new Set<string>();
-  readonly #listeners = new Set<(snapshot: StateSnapshot) => void>();
-  #published = '';
+  /** Deliveries with any work running, polls included. */
+  readonly #running = new Set<string>();
+  readonly #unreadable = new Set<string>();
+  readonly #listeners = new Set<(snapshot: StateSnapshot, visible: string) => void>();
   #notifying = false;
   #polling: Promise<void> | undefined;
 
@@ -53,7 +60,8 @@ export class ControlCenter {
       const busy = this.#busy.has(view.id);
       return {
         ...view,
-        interrupted: view.interrupted && !busy,
+        // Work in progress is not interrupted work.
+        interrupted: view.interrupted && !this.#running.has(view.id),
         revision: view.events.length,
         scenario: synthetic?.scenario ?? null,
         busy,
@@ -63,10 +71,21 @@ export class ControlCenter {
     return { simulated: true, deliveries };
   }
 
-  /** Calls `listener` whenever what a person would see changes. */
+  /**
+   * Calls `listener` with the current state, then whenever what a person would
+   * see differs from what this listener was last given.
+   */
   subscribe(listener: (snapshot: StateSnapshot) => void): () => void {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
+    let last: string | undefined;
+    const deliver = (snapshot: StateSnapshot, visible: string) => {
+      if (visible === last) return;
+      last = visible;
+      listener(snapshot);
+    };
+    const snapshot = this.snapshot();
+    deliver(snapshot, fingerprint(snapshot));
+    this.#listeners.add(deliver);
+    return () => this.#listeners.delete(deliver);
   }
 
   async start(scenario: ScenarioId): Promise<string> {
@@ -141,10 +160,12 @@ export class ControlCenter {
   #exclusive(id: string, task: () => Promise<void>, showBusy = true): Promise<void> {
     const next = (this.#queues.get(id) ?? Promise.resolve()).then(async () => {
       if (showBusy) this.#busy.add(id);
+      this.#running.add(id);
       try {
         await task();
       } finally {
         this.#busy.delete(id);
+        this.#running.delete(id);
         this.#notify();
       }
     });
@@ -164,12 +185,19 @@ export class ControlCenter {
 
   #open(id: string): { world: World; scenario: ScenarioId } | undefined {
     const cached = this.#worlds.get(id);
-    if (cached || !OWN_ID.test(id)) return cached;
-    const scenario = savedScenario(this.#worldFile(id));
-    if (!SCENARIO_IDS.includes(scenario as ScenarioId)) return undefined;
-    const opened = { world: this.#build(id, scenario as ScenarioId), scenario: scenario as ScenarioId };
-    this.#worlds.set(id, opened);
-    return opened;
+    if (cached || !OWN_ID.test(id) || this.#unreadable.has(id)) return cached;
+    try {
+      const scenario = savedScenario(this.#worldFile(id));
+      if (!SCENARIO_IDS.includes(scenario as ScenarioId)) return undefined;
+      const opened = { world: this.#build(id, scenario as ScenarioId), scenario: scenario as ScenarioId };
+      this.#worlds.set(id, opened);
+      return opened;
+    } catch (error) {
+      // One damaged file makes one delivery read-only, not the whole control center.
+      this.#unreadable.add(id);
+      console.error(`synthetic world of ${id} is unreadable:`, error instanceof Error ? error.message : error);
+      return undefined;
+    }
   }
 
   #build(id: string, scenario: ScenarioId): World {
@@ -193,10 +221,8 @@ export class ControlCenter {
       if (this.#listeners.size === 0) return;
       try {
         const snapshot = this.snapshot();
-        const visible = JSON.stringify(snapshot, (key, value: unknown) => (key === 'version' ? undefined : value));
-        if (visible === this.#published) return;
-        this.#published = visible;
-        for (const listener of this.#listeners) listener(snapshot);
+        const visible = fingerprint(snapshot);
+        for (const listener of this.#listeners) listener(snapshot, visible);
       } catch (error) {
         console.error('could not publish state:', error instanceof Error ? error.message : error);
       }
