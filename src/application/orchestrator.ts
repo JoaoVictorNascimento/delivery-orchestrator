@@ -65,6 +65,7 @@ interface DeliveryRecord {
   cycle: number;
   cycleLimit: number;
   requests: number;
+  repositoryId?: string;
   sourceBranch?: string;
   target?: string;
   initialContentId?: string;
@@ -146,6 +147,7 @@ export class Delivery {
   start(): Promise<void> {
     return this.#run(async () => {
       this.#require('Created');
+      this.#r.repositoryId = this.ports.repository.id;
       this.#r.step = { kind: 'prepare' };
       this.#move('Active', 'DeliveryStarted');
       await this.#drive();
@@ -317,6 +319,11 @@ export class Delivery {
   }
 
   #perform(step: Step): Promise<void> {
+    const { repositoryId } = this.#r;
+    if (repositoryId !== undefined && repositoryId !== this.ports.repository.id) {
+      this.#block('this delivery belongs to another repository; nothing was done');
+      return Promise.resolve();
+    }
     switch (step.kind) {
       case 'prepare':
         return this.#prepare();
@@ -374,6 +381,7 @@ export class Delivery {
   #binding(snapshot: Snapshot): ApprovalBinding {
     return {
       projectId: this.projectId,
+      repositoryId: this.ports.repository.id,
       deliveryId: this.id,
       cycle: this.#r.cycle,
       action: 'publish-correction',
