@@ -14,10 +14,11 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Commit, RepositoryPort, Snapshot } from '../../application/ports.js';
 import { type Check, runCheck } from './checks.js';
@@ -41,7 +42,7 @@ export interface GitRepositoryOptions extends RepositoryIdentity {
   /** The environment to take the allowed variables from. */
   readonly env?: Env;
   /** Fault injection for tests. */
-  readonly onStage?: (stage: 'prepared' | 'ref-updated') => void;
+  readonly onStage?: (stage: 'journaled' | 'prepared' | 'ref-updated') => void;
 }
 
 export interface Change {
@@ -78,6 +79,20 @@ export const repositoryId = ({ root, gitCommonDir }: RepositoryIdentity): string
   sha256(`${root}\0${gitCommonDir}`).slice(0, 16);
 
 const records = (output: string): string[] => output.split('\0').filter((record) => record !== '');
+
+/** On a case-insensitive disk such a pair is one file, committed twice. */
+function refuseCaseCollisions(tree: Entries, changes: readonly Change[]): void {
+  const fold = (path: string) => path.normalize('NFC').toLowerCase();
+  const added = new Set(changes.filter((c) => c.status === 'added').map((c) => c.path));
+  const seen = new Map<string, string>();
+  for (const path of tree.keys()) {
+    const other = seen.get(fold(path));
+    if (other !== undefined && (added.has(path) || added.has(other))) {
+      throw new RepositoryRefused(`file names differ only in case: ${other}, ${path}`);
+    }
+    seen.set(fold(path), path);
+  }
+}
 
 function entries(output: string): Entries {
   return new Map(
@@ -129,6 +144,29 @@ export class GitRepository implements RepositoryPort {
     const [root, gitCommonDir] = result.stdout.split('\n');
     if (result.code !== 0 || !root || !gitCommonDir) throw new RepositoryRefused(`not a working copy: ${directory}`);
     return { root: realpathSync(root), gitCommonDir: realpathSync(gitCommonDir) };
+  }
+
+  /**
+   * Whether `file` is reached through, or stored in, any working copy of this
+   * repository. Compared by inode, so letter case and symlinks do not matter.
+   */
+  async contains(file: string): Promise<boolean> {
+    const context = await this.#context();
+    const listed = records(await this.#raw(context, ['worktree', 'list', '--porcelain', '-z']))
+      .filter((line) => line.startsWith('worktree '))
+      .map((line) => line.slice('worktree '.length));
+    const identity = (path: string) => {
+      const stat = statSync(path, { throwIfNoEntry: false });
+      return stat && `${stat.dev}:${stat.ino}`;
+    };
+    const owned = new Set([this.#options.root, this.#options.gitCommonDir, ...listed].map(identity));
+    if (statSync(file).nlink > 1) return true; // a hard link may also live inside
+    for (const start of [resolve(file), realpathSync(file)]) {
+      for (let at = start; at !== dirname(at); at = dirname(at)) {
+        if (owned.has(identity(at))) return true;
+      }
+    }
+    return false;
   }
 
   async inspect(): Promise<Snapshot> {
@@ -228,7 +266,13 @@ export class GitRepository implements RepositoryPort {
     const [top, gitDir, common] = found.stdout.trimEnd().split('\n').map((path) => realpathSync(path));
     if (top !== root) throw new RepositoryRefused(`root is not the top level of its repository: ${top}`);
     if (common !== gitCommonDir) throw new RepositoryRefused(`unexpected Git common directory: ${common}`);
-    if (gitDir !== common) {
+    if (gitDir === common) {
+      // A `.git` file pointing at another working copy's repository would commit into it.
+      const dot = join(root, '.git');
+      if (!lstatSync(dot).isDirectory() || realpathSync(dot) !== gitDir) {
+        throw new RepositoryRefused('the .git of a main working copy must be its own directory');
+      }
+    } else {
       const back = readFileSync(join(gitDir!, 'gitdir'), 'utf8').trim();
       if (realpathSync(back) !== join(root, '.git')) {
         throw new RepositoryRefused('the worktree Git directory belongs to another working copy');
@@ -246,6 +290,7 @@ export class GitRepository implements RepositoryPort {
       const [key = '', value = ''] = record.split('\n');
       const unsafe =
         key.startsWith('filter.') ||
+        key.startsWith('hook.') ||
         key === 'core.worktree' ||
         key === 'extensions.partialclone' ||
         /^remote\..*\.(promisor|partialclonefilter)$/.test(key) ||
@@ -291,8 +336,7 @@ export class GitRepository implements RepositoryPort {
         env['GIT_OBJECT_DIRECTORY'] = join(scratch, 'objects');
         env['GIT_ALTERNATE_OBJECT_DIRECTORIES'] = join(this.#options.gitCommonDir, 'objects');
       }
-      const excludes = await this.#git.userConfig(context.gitDir, 'core.excludesFile', 'path');
-      const ignore = excludes === undefined ? [] : ['-c', `core.excludesFile=${excludes}`];
+      const ignore = await this.#userFiles(context);
       await this.#refuseUnsupportedContent(context, ignore);
       const baseEntries = await this.#entries(context, ['ls-tree', '-r', '-z', '--full-tree', base], env);
       await this.#raw(context, ['read-tree', base], env);
@@ -307,10 +351,26 @@ export class GitRepository implements RepositoryPort {
         const [was, is] = [baseEntries.get(path), candidate.get(path)];
         if (was !== is) changes.push({ status: !was ? 'added' : !is ? 'deleted' : 'modified', path });
       }
+      refuseCaseCollisions(candidate, changes);
       return await use({ tree, baseTree, changes });
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
+  }
+
+  /** The developer's own ignore and attribute files, so content matches what their Git would see. */
+  async #userFiles(context: Context): Promise<readonly string[]> {
+    const args: string[] = [];
+    for (const key of ['core.excludesFile', 'core.attributesFile']) {
+      const file = await this.#git.userConfig(context.gitDir, key, 'path');
+      if (file === undefined) continue;
+      const found = statSync(resolve(this.#options.root, file), { throwIfNoEntry: false });
+      if (file !== '/dev/null' && found && !found.isFile()) {
+        throw new RepositoryRefused(`${key} is not a regular file: ${file}`);
+      }
+      args.push('-c', `${key}=${file}`);
+    }
+    return args;
   }
 
   /** Runs before anything is added, so nothing in the repository gets executed. */
@@ -324,7 +384,8 @@ export class GitRepository implements RepositoryPort {
 
     const paths = [...tracked.keys(), ...others];
     if (paths.length === 0) return;
-    const attributes = await this.#raw(context, ['check-attr', '-z', '--stdin', 'filter'], {}, `${paths.join('\0')}\0`);
+    const query = [...ignore, 'check-attr', '-z', '--stdin', 'filter'];
+    const attributes = await this.#raw(context, query, {}, `${paths.join('\0')}\0`);
     const fields = attributes.split('\0');
     for (let at = 0; at + 2 < fields.length; at += 3) {
       const value = fields[at + 2];
@@ -363,8 +424,9 @@ export class GitRepository implements RepositoryPort {
     await this.#git.run([...context.args, 'update-index', '-q', '--refresh'], { env });
 
     const journal = { branch: to.branch, revision: to.revision, index: sha256(readFileSync(files.next)) };
-    writeFileSync(`${files.journal}.tmp`, JSON.stringify(journal), { mode: 0o600 });
+    writeFileSync(`${files.journal}.tmp`, JSON.stringify(journal), { mode: 0o600, flush: true });
     renameSync(`${files.journal}.tmp`, files.journal);
+    this.#options.onStage?.('journaled');
 
     let locked = false;
     let moved = false;
@@ -415,11 +477,12 @@ export class GitRepository implements RepositoryPort {
   async #recover(context: Context): Promise<void> {
     const files = this.#files(context);
     if (!existsSync(files.journal)) return;
-    const journal = JSON.parse(readFileSync(files.journal, 'utf8')) as {
-      branch: string;
-      revision: string;
-      index: string;
-    };
+    let journal: { branch?: string; revision?: string; index?: string } = {};
+    try {
+      journal = JSON.parse(readFileSync(files.journal, 'utf8')) as typeof journal;
+    } catch {
+      // Unreadable (power loss): ownership of index.lock cannot be proven, so leave it.
+    }
     if (existsSync(files.lock) && sha256(readFileSync(files.lock)) === journal.index) {
       const head = await this.#head(context);
       if (head.branch === journal.branch && head.revision === journal.revision) renameSync(files.lock, files.index);

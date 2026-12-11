@@ -55,6 +55,9 @@ const OVERRIDES = [
   'gc.auto=0',
 ].flatMap((setting) => ['-c', setting]);
 
+/** A Git command that blocks (a FIFO as an ignore file, say) must not hold the writer lock forever. */
+const GIT_TIMEOUT_MS = 5 * 60 * 1000;
+
 export interface GitResult {
   readonly code: number;
   readonly stdout: string;
@@ -96,7 +99,13 @@ export class GitRunner {
 
   #spawn(args: readonly string[], input: string | undefined, env: Record<string, string>): Promise<GitResult> {
     return new Promise((resolve, reject) => {
-      const child = spawn(this.#binary, args, { env, cwd: this.#cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+      const child = spawn(this.#binary, args, {
+        env,
+        cwd: this.#cwd,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        timeout: GIT_TIMEOUT_MS,
+        killSignal: 'SIGKILL',
+      });
       const out: Buffer[] = [];
       const err: Buffer[] = [];
       child.stdout.on('data', (chunk: Buffer) => out.push(chunk));

@@ -147,7 +147,6 @@ export class Delivery {
   start(): Promise<void> {
     return this.#run(async () => {
       this.#require('Created');
-      this.#r.repositoryId = this.ports.repository.id;
       this.#r.step = { kind: 'prepare' };
       this.#move('Active', 'DeliveryStarted');
       await this.#drive();
@@ -319,8 +318,8 @@ export class Delivery {
   }
 
   #perform(step: Step): Promise<void> {
-    const { repositoryId } = this.#r;
-    if (repositoryId !== undefined && repositoryId !== this.ports.repository.id) {
+    this.#r.repositoryId ??= this.ports.repository.id; // records saved before S4
+    if (this.#r.repositoryId !== this.ports.repository.id) {
       this.#block('this delivery belongs to another repository; nothing was done');
       return Promise.resolve();
     }

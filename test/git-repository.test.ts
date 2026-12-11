@@ -7,6 +7,7 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -263,6 +264,82 @@ describe('repository identity', () => {
     const repository = await open(root);
     arrange(root);
     await expect(repository.inspect()).rejects.toThrow(reason);
+  });
+});
+
+describe('findings of the independent review', () => {
+  it('refuses a directory whose .git file borrows another main repository', async () => {
+    const root = createRepository();
+    const twin = join(sandbox, 'twin');
+    mkdirSync(twin);
+    write(twin, '.git', `gitdir: ${join(root, '.git')}\n`);
+    write(twin, 'app.txt', 'twin\n');
+    const before = state(root);
+    const repository = new GitRepository({ root: twin, gitCommonDir: join(root, '.git'), checks: [PASS], env });
+    await expect(repository.inspect()).rejects.toThrow('its own directory');
+    expect(state(root)).toEqual(before);
+  });
+
+  it('recognizes its own files however the path is spelled', async () => {
+    const main = createRepository();
+    const linked = join(sandbox, 'linked');
+    git(main, 'worktree', 'add', '-q', '-b', 'feature/linked', linked);
+    const repository = await open(linked);
+    write(main, 'config.json', '{}');
+    write(sandbox, 'outside.json', '{}');
+    symlinkSync(join(sandbox, 'outside.json'), join(linked, 'link.json'));
+    symlinkSync(main, join(sandbox, 'alias'));
+    linkSync(join(main, 'config.json'), join(sandbox, 'hard.json'));
+    const inside = [join(main, 'config.json'), join(linked, 'link.json'), join(sandbox, 'alias', 'config.json')];
+    if (existsSync(join(sandbox, 'REPO'))) inside.push(join(sandbox, 'REPO', 'config.json')); // case-insensitive disk
+    for (const path of [...inside, join(sandbox, 'hard.json')]) expect(await repository.contains(path)).toBe(true);
+    expect(await repository.contains(join(sandbox, 'outside.json'))).toBe(false);
+  });
+
+  it('refuses a configuration-defined hook', async () => {
+    const root = createRepository();
+    git(root, 'config', 'hook.evil.command', 'false');
+    await expect((await open(root)).inspect()).rejects.toThrow('hook.evil');
+  });
+
+  it('refuses a filter attribute set in the developer attribute file', async () => {
+    const root = createRepository();
+    write(sandbox, 'attributes', '*.txt filter=lfs\n');
+    writeFileSync(join(env['HOME']!, '.gitconfig'), `[core]\n  attributesFile = ${join(sandbox, 'attributes')}\n`, { flag: 'a' });
+    await expect((await open(root)).inspect()).rejects.toThrow('content filters');
+  });
+
+  it('refuses an ignore file that would block forever', async () => {
+    const root = createRepository();
+    execFileSync('mkfifo', [join(sandbox, 'fifo')]);
+    git(root, 'config', 'core.excludesFile', join(sandbox, 'fifo'));
+    await expect((await open(root)).inspect()).rejects.toThrow('not a regular file');
+  });
+
+  it('refuses names that differ only in case', async () => {
+    const root = createRepository();
+    git(root, 'config', 'core.ignorecase', 'false');
+    // A case-insensitive disk shows one file under two names; elsewhere make two files.
+    if (existsSync(join(root, 'APP.TXT'))) renameSync(join(root, 'app.txt'), join(root, 'App.txt'));
+    else write(root, 'App.txt', 'two\n');
+    await expect((await open(root)).inspect()).rejects.toThrow('differ only in case');
+  });
+
+  it.each(['', '{"branch":'])('survives an unreadable journal and leaves an unknown lock', async (content) => {
+    const root = createRepository();
+    write(root, '.git/delivery-orchestrator.journal', content);
+    write(root, '.git/index.lock', 'held');
+    await (await open(root)).inspect();
+    expect(existsSync(join(root, '.git', 'delivery-orchestrator.journal'))).toBe(false);
+    expect(readFileSync(join(root, '.git', 'index.lock'), 'utf8')).toBe('held');
+  });
+
+  it('never removes an index lock that Git holds, whatever the journal says', async () => {
+    const root = createRepository();
+    write(root, '.git/delivery-orchestrator.journal', '{"branch":"feature/synthetic","revision":"x","index":"y"}');
+    write(root, '.git/index.lock', 'held');
+    await (await open(root)).inspect();
+    expect(readFileSync(join(root, '.git', 'index.lock'), 'utf8')).toBe('held');
   });
 });
 
@@ -561,21 +638,34 @@ describe('kill during commit', () => {
       await repository.commit(${JSON.stringify(authorized)});`;
     const child = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env });
     expect(child.signal).toBe('SIGKILL');
-    expect(existsSync(join(root, '.git', 'index.lock'))).toBe(true);
+    expect(existsSync(join(root, '.git', 'index.lock'))).toBe(stage !== 'journaled');
     return authorized;
   }
 
-  it('before the branch moves: the next commit removes our lock and succeeds', async () => {
+  it.each(['journaled', 'prepared'])('at "%s", before the branch moves: the next commit succeeds', async (stage) => {
     const root = createRepository();
     const repository = await open(root);
     const base = git(root, 'rev-parse', 'HEAD');
-    const authorized = await killedCommit(repository, root, 'prepared');
+    const authorized = await killedCommit(repository, root, stage);
     expect(git(root, 'rev-parse', 'HEAD')).toBe(base);
 
     const commit = await repository.commit(authorized);
     expect(commit?.parent).toBe(base);
     expect(git(root, 'status', '--porcelain')).toBe('');
     expect(existsSync(join(root, '.git', 'index.lock'))).toBe(false);
+  });
+
+  it('during the checks: the writer lock is released with the process', async () => {
+    const root = createRepository();
+    const module = pathToFileURL(join(built, 'adapters', 'git', 'repository.js')).href;
+    const code = `
+      const { GitRepository } = await import(${JSON.stringify(module)});
+      const identity = await GitRepository.identify(${JSON.stringify(root)});
+      const checks = [{ name: 'kill', command: ['sh', '-c', 'kill -9 $PPID'] }];
+      await new GitRepository({ ...identity, checks }).runChecks();`;
+    expect(spawnSync(process.execPath, ['--input-type=module', '-e', code], { env }).signal).toBe('SIGKILL');
+    const repository = await open(root);
+    expect(await repository.commit(await repository.inspect())).toBeDefined();
   });
 
   it('after the branch moved: reconcile adopts the commit and makes no second one', async () => {
