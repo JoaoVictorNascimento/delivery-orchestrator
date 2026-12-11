@@ -25,6 +25,8 @@ export interface DeliveryEvent {
 export interface DeliveryView {
   readonly id: string;
   readonly projectId: string;
+  /** Increases with every saved change; 0 means never saved. */
+  readonly version: number;
   readonly state: DeliveryState;
   readonly cycle: number;
   readonly target: string | undefined;
@@ -91,6 +93,48 @@ const newRecord = (projectId: string): DeliveryRecord => ({
   events: [],
 });
 
+function toView(id: string, version: number, r: DeliveryRecord): DeliveryView {
+  return {
+    id,
+    projectId: r.projectId,
+    version,
+    state: r.state,
+    cycle: r.cycle,
+    target: r.target,
+    publishedRevision: r.publishedRevision,
+    mergeRequest: r.mergeRequest,
+    pendingRequest: r.pending,
+    readiness: r.readiness,
+    reason: r.reason,
+    interrupted: r.step !== undefined && (r.state === 'Active' || r.state === 'Blocked'),
+    events: [...r.events],
+  };
+}
+
+function readRecord(id: string, stored: unknown): DeliveryRecord {
+  const record = stored as DeliveryRecord | null;
+  if (record?.schema !== 1) throw new DeliveryError(`unsupported record schema for delivery ${id}`);
+  return record;
+}
+
+/**
+ * Read-only views of every stored delivery. It has no effects. Without
+ * `onUnreadable`, one unreadable record fails the call; with it, that record is
+ * reported and skipped.
+ */
+export function listDeliveries(store: DeliveryStore, onUnreadable?: (id: string, error: unknown) => void): DeliveryView[] {
+  const views: DeliveryView[] = [];
+  for (const { id, version, record } of store.list()) {
+    try {
+      views.push(toView(id, version, readRecord(id, record)));
+    } catch (error) {
+      if (!onUnreadable) throw error;
+      onUnreadable(id, error);
+    }
+  }
+  return views;
+}
+
 /** Shared by every object for the same delivery, so that their commands never overlap. */
 const queues = new WeakMap<DeliveryStore, Map<string, Promise<unknown>>>();
 
@@ -109,21 +153,7 @@ export class Delivery {
   }
 
   view(): DeliveryView {
-    const r = this.#r;
-    return {
-      id: this.id,
-      projectId: this.projectId,
-      state: r.state,
-      cycle: r.cycle,
-      target: r.target,
-      publishedRevision: r.publishedRevision,
-      mergeRequest: r.mergeRequest,
-      pendingRequest: r.pending,
-      readiness: r.readiness,
-      reason: r.reason,
-      interrupted: r.step !== undefined && (r.state === 'Active' || r.state === 'Blocked'),
-      events: [...r.events],
-    };
+    return toView(this.id, this.#version, this.#r);
   }
 
   start(): Promise<void> {
@@ -438,7 +468,11 @@ export class Delivery {
       this.#r.step = { kind: 'push', revision: current.baseRevision, branch: current.branch };
       return;
     } else {
-      commit = await this.ports.repository.commit();
+      commit = await this.ports.repository.commit(authorized);
+      if (!commit) {
+        this.#block('the working copy changed before the commit; nothing was committed');
+        return;
+      }
     }
     // Verify the commit itself, not the earlier working tree (INV-08, INV-09).
     if (
@@ -523,8 +557,7 @@ export class Delivery {
   #load(): void {
     const stored = this.ports.store.load(this.id);
     if (!stored) return;
-    const record = stored.record as DeliveryRecord;
-    if (record.schema !== 1) throw new DeliveryError(`unsupported record schema for delivery ${this.id}`);
+    const record = readRecord(this.id, stored.record);
     if (record.projectId !== this.projectId) {
       throw new DeliveryError(`delivery ${this.id} belongs to another project`);
     }

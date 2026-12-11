@@ -57,6 +57,22 @@ export class SqliteStore implements DeliveryStore {
     return row && { version: row.version, record: JSON.parse(row.record) as unknown };
   }
 
+  list() {
+    const rows = this.#db.prepare('SELECT id, version, record FROM deliveries ORDER BY id').all() as {
+      id: string;
+      version: number;
+      record: string;
+    }[];
+    // A damaged row is returned as null, so that it cannot hide the others.
+    return rows.map(({ id, version, record }) => {
+      try {
+        return { id, version, record: JSON.parse(record) as unknown };
+      } catch {
+        return { id, version, record: null };
+      }
+    });
+  }
+
   save(id: string, expectedVersion: number, record: unknown) {
     const version = expectedVersion + 1;
     const json = JSON.stringify(record);

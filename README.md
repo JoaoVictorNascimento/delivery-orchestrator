@@ -2,7 +2,7 @@
 
 An open-source, local-first engineering control center for AI-powered software delivery.
 
-> **Project status: early implementation.** Only the [synthetic CLI demo](#try-the-synthetic-demo) runs today. The other capabilities described below are planned, not implemented.
+> **Project status: early implementation.** Only the [synthetic demo](#try-the-synthetic-demo), as a CLI and a local control center, runs today. The other capabilities described below are planned, not implemented.
 
 ## Why this project exists
 
@@ -52,6 +52,15 @@ node dist/cli/main.js demo --scenario feedback --data-dir .delivery/demo --crash
 ```bash
 node dist/cli/main.js demo --scenario feedback --data-dir .delivery/demo
 ```
+
+### Control center
+
+```bash
+pnpm install
+pnpm start
+```
+
+Open the link it prints. It listens on `127.0.0.1` only, and the part after `#` is the access token ([ADR-010](docs/architecture/adr/ADR-010-local-http-exposure.md)). Start a synthetic delivery, then make its decisions in the Action Center: choose the target, approve or reject with feedback, allow more corrections, resume, reconcile or cancel. Deliveries are kept in `.delivery/control-center`; use `--data-dir` and `--port` to change them. Everything shown is simulated, and nothing is merged.
 
 ## Planned capabilities
 

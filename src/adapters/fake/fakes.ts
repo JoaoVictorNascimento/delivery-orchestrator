@@ -8,6 +8,7 @@ import type {
   MergeRequest,
   Ports,
   RepositoryPort,
+  Snapshot,
 } from '../../application/ports.js';
 import type { Evidence, Finding } from '../../domain/readiness.js';
 
@@ -32,9 +33,18 @@ export class FakeRepository implements RepositoryPort {
     return { contentId: hash(this.content), passed: this.checksPass };
   }
 
-  async commit() {
-    if (!(await this.inspect()).uncommitted) throw new Error('nothing to commit');
-    const contentId = hash(this.content);
+  async commit(authorized?: Snapshot): Promise<Commit | undefined> {
+    const current = await this.inspect();
+    if (!current.uncommitted) throw new Error('nothing to commit');
+    const { contentId } = current;
+    if (
+      authorized &&
+      (authorized.contentId !== contentId ||
+        authorized.baseRevision !== current.baseRevision ||
+        authorized.branch !== current.branch)
+    ) {
+      return undefined;
+    }
     const parent = this.revision;
     const revision = hash(`${parent}:${contentId}`);
     const commit = { revision, parent, contentId, branch: this.branch };
@@ -152,6 +162,10 @@ export class MemoryStore implements DeliveryStore {
   load(id: string) {
     const row = this.#rows.get(id);
     return row && { version: row.version, record: JSON.parse(row.json) as unknown };
+  }
+
+  list() {
+    return [...this.#rows.keys()].sort().map((id) => ({ id, ...this.load(id)! }));
   }
 
   save(id: string, expectedVersion: number, record: unknown) {
