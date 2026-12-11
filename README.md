@@ -34,7 +34,7 @@ flowchart TD
 
 ## Try the synthetic demo
 
-Requires Node 22 or later and pnpm. All data is simulated: no repository, GitLab, AI provider or credential is used, and nothing is persisted yet.
+Requires Node 22.13 or later and pnpm. All data is simulated: no repository, GitLab, AI provider or credential is used.
 
 ```bash
 pnpm install
@@ -42,6 +42,16 @@ pnpm run demo
 ```
 
 You choose the target branch and approve or reject the correction. For an unattended run, use `node dist/cli/main.js demo --scenario feedback|rejection|silent-reviewer` after `pnpm run build`. Run all checks with `pnpm run check`.
+
+To see recovery, save the delivery, kill the process after a synthetic push, then run it again. It continues without a second push or merge request:
+
+```bash
+node dist/cli/main.js demo --scenario feedback --data-dir .delivery/demo --crash-after push
+```
+
+```bash
+node dist/cli/main.js demo --scenario feedback --data-dir .delivery/demo
+```
 
 ## Planned capabilities
 
@@ -66,7 +76,7 @@ The proposed architecture includes a workflow core, MCP interface, local API, da
 - [Product requirements](docs/product/PRD.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Documentation index](docs/README.md)
-- [Architecture decisions](docs/adr/README.md)
+- [Architecture decisions](docs/architecture/adr/README.md)
 
 ## Contributing and security
 

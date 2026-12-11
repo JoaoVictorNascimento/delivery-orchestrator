@@ -1,20 +1,31 @@
 /** Synthetic adapters: no filesystem, network, credentials or AI calls. */
 import { createHash } from 'node:crypto';
-import type { AgentPort, GitLabPort, MergeRequest, Ports, RepositoryPort } from '../../application/ports.js';
+import type {
+  AgentPort,
+  Commit,
+  DeliveryStore,
+  GitLabPort,
+  MergeRequest,
+  Ports,
+  RepositoryPort,
+} from '../../application/ports.js';
 import type { Evidence, Finding } from '../../domain/readiness.js';
 
 const hash = (value: string): string => createHash('sha256').update(value).digest('hex').slice(0, 12);
 
 export class FakeRepository implements RepositoryPort {
   content = 'developer change';
-  head = hash('base');
+  revision = hash('base');
   branch = 'feature/synthetic';
   checksPass = true;
   readonly pushed: string[] = [];
-  #commits = new Map<string, string>();
+  readonly commits: Record<string, Commit> = {};
+  readonly remote: Record<string, string> = {};
 
   async inspect() {
-    return { contentId: hash(this.content), baseRevision: this.head, branch: this.branch };
+    const contentId = hash(this.content);
+    const committed = this.commits[this.revision]?.contentId ?? hash('');
+    return { contentId, baseRevision: this.revision, branch: this.branch, uncommitted: contentId !== committed };
   }
 
   async runChecks() {
@@ -22,16 +33,38 @@ export class FakeRepository implements RepositoryPort {
   }
 
   async commit() {
+    if (!(await this.inspect()).uncommitted) throw new Error('nothing to commit');
     const contentId = hash(this.content);
-    const parent = this.head;
+    const parent = this.revision;
     const revision = hash(`${parent}:${contentId}`);
-    this.#commits.set(revision, contentId);
-    this.head = revision;
-    return { revision, parent, contentId, branch: this.branch };
+    const commit = { revision, parent, contentId, branch: this.branch };
+    this.commits[revision] = commit;
+    this.revision = revision;
+    return commit;
   }
 
-  async push({ revision }: { revision: string; sourceBranch: string }) {
-    if (!this.#commits.has(revision)) throw new Error('unknown revision');
+  async head() {
+    return this.commits[this.revision];
+  }
+
+  async remoteHead(branch: string) {
+    return this.remote[branch];
+  }
+
+  async remoteContains(branch: string, revision: string) {
+    return this.#buildsOn(this.remote[branch], revision);
+  }
+
+  #buildsOn(head: string | undefined, revision: string): boolean {
+    for (let at = head; at !== undefined; at = this.commits[at]?.parent) if (at === revision) return true;
+    return false;
+  }
+
+  async push({ revision, sourceBranch }: { revision: string; sourceBranch: string }) {
+    if (!this.commits[revision]) throw new Error('unknown revision');
+    const head = this.remote[sourceBranch];
+    if (head !== undefined && !this.#buildsOn(revision, head)) throw new Error('non-fast-forward');
+    this.remote[sourceBranch] = revision;
     this.pushed.push(revision);
   }
 }
@@ -84,8 +117,7 @@ export class FakeGitLab implements GitLabPort {
   /** Consumed in order; the last entry repeats. */
   scripts: EvidenceScript[] = [passing];
   mergeRequestsCreated = 0;
-  #mergeRequest: Pick<MergeRequest, 'iid' | 'url' | 'sourceBranch' | 'target'> | undefined;
-  #target = '';
+  mergeRequest: Omit<MergeRequest, 'headRevision'> | undefined;
 
   constructor(private readonly repository: FakeRepository) {}
 
@@ -93,27 +125,48 @@ export class FakeGitLab implements GitLabPort {
     return this.branches;
   }
 
-  async createOrGetMergeRequest({ sourceBranch, target }: { sourceBranch: string; target: string }) {
-    this.#target = target;
-    if (!this.#mergeRequest) {
-      this.mergeRequestsCreated += 1;
-      const url = 'https://gitlab.invalid/synthetic/-/merge_requests/1';
-      this.#mergeRequest = { iid: 1, url, sourceBranch, target };
-    }
-    return { ...this.#mergeRequest, headRevision: this.repository.pushed.at(-1)! };
+  async findMergeRequest({ sourceBranch, target }: { sourceBranch: string; target: string }) {
+    const open = this.mergeRequest;
+    if (open?.sourceBranch !== sourceBranch || open.target !== target) return undefined;
+    return { ...open, headRevision: this.repository.remote[sourceBranch]! };
+  }
+
+  async createMergeRequest({ sourceBranch, target }: { sourceBranch: string; target: string }) {
+    this.mergeRequestsCreated += 1;
+    const iid = this.mergeRequestsCreated;
+    const url = `https://gitlab.invalid/synthetic/-/merge_requests/${iid}`;
+    this.mergeRequest = { iid, url, sourceBranch, target };
+    return { ...this.mergeRequest, headRevision: this.repository.remote[sourceBranch]! };
   }
 
   async getEvidence() {
     const script = this.scripts.length > 1 ? this.scripts.shift()! : this.scripts[0]!;
-    return script({ revision: this.repository.pushed.at(-1)!, target: this.#target });
+    return script({ revision: this.repository.pushed.at(-1)!, target: this.mergeRequest!.target });
   }
 }
 
-export function createFakeWorld() {
+/** Stores JSON text, so that tests exercise the same serialization as a real store. */
+export class MemoryStore implements DeliveryStore {
+  readonly #rows = new Map<string, { version: number; json: string }>();
+
+  load(id: string) {
+    const row = this.#rows.get(id);
+    return row && { version: row.version, record: JSON.parse(row.json) as unknown };
+  }
+
+  save(id: string, expectedVersion: number, record: unknown) {
+    if ((this.#rows.get(id)?.version ?? 0) !== expectedVersion) throw new Error('stale delivery version');
+    const version = expectedVersion + 1;
+    this.#rows.set(id, { version, json: JSON.stringify(record) });
+    return version;
+  }
+}
+
+export function createFakeWorld(store: DeliveryStore = new MemoryStore()) {
   const clock = { time: 0 };
   const repository = new FakeRepository();
   const agent = new FakeAgent(repository);
   const gitlab = new FakeGitLab(repository);
-  const ports: Ports = { repository, agent, gitlab, now: () => clock.time };
+  const ports: Ports = { store, repository, agent, gitlab, now: () => clock.time };
   return { clock, repository, agent, gitlab, ports };
 }

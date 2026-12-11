@@ -89,7 +89,7 @@ describe('delivery', () => {
 
   it('AC-04: a base revision change invalidates approval', async () => {
     const { delivery, repository } = await awaitingCorrectionApproval();
-    repository.head = 'someone-elses-commit';
+    repository.revision = 'someone-elses-commit';
     await delivery.approve(requestId(delivery));
     expect(repository.pushed).toHaveLength(1);
     expect(delivery.view().state).toBe('AwaitingHuman');
@@ -153,7 +153,7 @@ describe('delivery', () => {
     const { delivery, repository } = await awaitingCorrectionApproval();
     const commit = repository.commit.bind(repository);
     repository.commit = async () => {
-      repository.head = 'foreign-commit';
+      repository.revision = 'foreign-commit';
       return commit();
     };
     await delivery.approve(requestId(delivery));
@@ -181,8 +181,8 @@ describe('delivery', () => {
 
   it('blocks when the merge request does not match what was published', async () => {
     const { delivery, gitlab } = setup();
-    const create = gitlab.createOrGetMergeRequest.bind(gitlab);
-    gitlab.createOrGetMergeRequest = async (request) => ({ ...(await create(request)), headRevision: 'old' });
+    const create = gitlab.createMergeRequest.bind(gitlab);
+    gitlab.createMergeRequest = async (request) => ({ ...(await create(request)), headRevision: 'old' });
     await delivery.start();
     await delivery.selectTarget(requestId(delivery), 'main');
     expect(delivery.view().state).toBe('Blocked');

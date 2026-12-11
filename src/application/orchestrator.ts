@@ -1,8 +1,12 @@
-/** Delivery use cases. State is in memory; durability and reconciliation are S2. */
+/**
+ * Delivery use cases. All state lives in one record that is saved before every
+ * step. Each step first observes what already happened, so running it again
+ * after a crash or a lost response does not repeat the effect.
+ */
 import { type Approval, type ApprovalBinding, sameBinding } from '../domain/approval.js';
 import { canTransition, DeliveryError, type DeliveryState } from '../domain/delivery.js';
 import { evaluateReadiness, type Finding, type Readiness } from '../domain/readiness.js';
-import type { MergeRequest, Ports, Snapshot } from './ports.js';
+import type { Commit, DeliveryStore, MergeRequest, Ports, Snapshot } from './ports.js';
 
 export const REVIEW_WINDOW_MS = 20 * 60 * 1000;
 export const MAX_CORRECTION_CYCLES = 5;
@@ -29,66 +33,122 @@ export interface DeliveryView {
   readonly pendingRequest: ActionRequest | undefined;
   readonly readiness: Readiness | undefined;
   readonly reason: string | undefined;
+  /** True when work stopped midway and reconcile() can continue it. */
+  readonly interrupted: boolean;
   readonly events: readonly DeliveryEvent[];
 }
 
-export class Delivery {
-  #state: DeliveryState = 'Created';
-  #cycle = 0;
-  #cycleLimit = MAX_CORRECTION_CYCLES;
-  #sourceBranch: string | undefined;
-  #requests = 0;
-  #target: string | undefined;
-  #initialContentId: string | undefined;
-  #validatedContentId: string | undefined;
-  #publishedRevision: string | undefined;
-  #mergeRequest: MergeRequest | undefined;
-  #pending: ActionRequest | undefined;
-  #approval: Approval | undefined;
-  #findings: readonly Finding[] = [];
-  #readiness: Readiness | undefined;
-  #reason: string | undefined;
-  #monitoringSince = 0;
-  #events: DeliveryEvent[] = [];
-  #queue: Promise<unknown> = Promise.resolve();
+type Next = 'select-target' | 'approval';
 
+/** Work in progress. It outlives crashes and blocks until it finishes. */
+type Step =
+  | { readonly kind: 'prepare' }
+  | {
+      readonly kind: 'fix';
+      readonly feedback?: string | undefined;
+      readonly next: Next;
+      /** Working copy before the agent ran; set before the agent is called. */
+      readonly before?: Snapshot;
+    }
+  | { readonly kind: 'validate'; readonly next: Next }
+  | { readonly kind: 'publish' }
+  | { readonly kind: 'commit'; readonly authorized: Snapshot }
+  | { readonly kind: 'push'; readonly revision: string; readonly branch: string }
+  | { readonly kind: 'merge-request'; readonly revision: string; readonly branch: string };
+
+interface DeliveryRecord {
+  readonly schema: 1;
+  readonly projectId: string;
+  state: DeliveryState;
+  cycle: number;
+  cycleLimit: number;
+  requests: number;
+  sourceBranch?: string;
+  target?: string;
+  initialContentId?: string;
+  validatedContentId?: string;
+  publishedRevision?: string;
+  mergeRequest?: MergeRequest;
+  pending?: ActionRequest | undefined;
+  approval?: Approval | undefined;
+  findings: readonly Finding[];
+  readiness?: Readiness | undefined;
+  reason?: string | undefined;
+  monitoringSince: number;
+  step?: Step | undefined;
+  events: DeliveryEvent[];
+}
+
+const newRecord = (projectId: string): DeliveryRecord => ({
+  schema: 1,
+  projectId,
+  state: 'Created',
+  cycle: 0,
+  cycleLimit: MAX_CORRECTION_CYCLES,
+  requests: 0,
+  findings: [],
+  monitoringSince: 0,
+  events: [],
+});
+
+/** Shared by every object for the same delivery, so that their commands never overlap. */
+const queues = new WeakMap<DeliveryStore, Map<string, Promise<unknown>>>();
+
+export class Delivery {
+  #r: DeliveryRecord;
+  #version = 0;
+
+  /** Opens the stored delivery with this id, or a new one. Opening has no effects. */
   constructor(
     readonly id: string,
     readonly projectId: string,
     private readonly ports: Ports,
-  ) {}
+  ) {
+    this.#r = newRecord(projectId);
+    this.#load();
+  }
 
   view(): DeliveryView {
+    const r = this.#r;
     return {
       id: this.id,
       projectId: this.projectId,
-      state: this.#state,
-      cycle: this.#cycle,
-      target: this.#target,
-      publishedRevision: this.#publishedRevision,
-      mergeRequest: this.#mergeRequest,
-      pendingRequest: this.#pending,
-      readiness: this.#readiness,
-      reason: this.#reason,
-      events: [...this.#events],
+      state: r.state,
+      cycle: r.cycle,
+      target: r.target,
+      publishedRevision: r.publishedRevision,
+      mergeRequest: r.mergeRequest,
+      pendingRequest: r.pending,
+      readiness: r.readiness,
+      reason: r.reason,
+      interrupted: r.step !== undefined && (r.state === 'Active' || r.state === 'Blocked'),
+      events: [...r.events],
     };
   }
 
   start(): Promise<void> {
     return this.#run(async () => {
       this.#require('Created');
-      const initial = await this.ports.repository.inspect();
-      this.#initialContentId = initial.contentId;
-      this.#sourceBranch = initial.branch;
+      this.#r.step = { kind: 'prepare' };
       this.#move('Active', 'DeliveryStarted');
-      const findings = await this.ports.agent.review();
-      if (findings.length > 0) {
-        this.#findings = findings;
-        await this.ports.agent.fix(findings);
+      await this.#drive();
+    });
+  }
+
+  /**
+   * Continues an interrupted or blocked delivery. What is already done is
+   * observed and kept; a cause that persists blocks the delivery again.
+   */
+  reconcile(): Promise<void> {
+    return this.#run(async () => {
+      const { state, step } = this.#r;
+      if (!step || (state !== 'Active' && state !== 'Blocked')) {
+        throw new DeliveryError(`nothing to reconcile in a ${state} delivery`);
       }
-      if (!(await this.#validate())) return;
-      const options = await this.ports.gitlab.listBranches();
-      this.#ask({ id: this.#nextRequestId(), kind: 'select-target', options });
+      this.#r.reason = undefined;
+      if (state === 'Blocked') this.#move('Active', 'ReconciliationStarted', step.kind);
+      else this.#record('ReconciliationStarted', step.kind);
+      await this.#drive();
     });
   }
 
@@ -97,30 +157,32 @@ export class Delivery {
     return this.#run(async () => {
       const request = this.#requirePending(requestId, 'select-target');
       if (!request.options.includes(branch)) throw new DeliveryError(`unknown target branch: ${branch}`);
-      this.#pending = undefined;
-      this.#target = branch;
+      this.#r.pending = undefined;
+      this.#r.target = branch;
+      this.#r.step = { kind: 'publish' };
       this.#move('Active', 'TargetSelected', branch);
-      await this.#publishOrRequestValidation();
+      await this.#drive();
     });
   }
 
   approve(requestId: string): Promise<void> {
     return this.#run(async () => {
       const { binding } = this.#requirePending(requestId, 'validate-correction');
-      this.#pending = undefined;
+      this.#r.pending = undefined;
+      this.#r.approval = { ...binding, requestId, decidedAt: this.ports.now() };
+      this.#r.step = { kind: 'publish' };
       this.#move('Active', 'FunctionalApprovalGranted', requestId);
-      this.#approval = { ...binding, requestId, decidedAt: this.ports.now() };
-      await this.#publishOrRequestValidation();
+      await this.#drive();
     });
   }
 
   reject(requestId: string, feedback: string): Promise<void> {
     return this.#run(async () => {
       this.#requirePending(requestId, 'validate-correction');
-      this.#pending = undefined;
+      this.#r.pending = undefined;
+      this.#r.step = { kind: 'fix', feedback, next: 'approval' };
       this.#move('Active', 'FunctionalApprovalRejected', feedback);
-      await this.ports.agent.fix(this.#findings, feedback);
-      await this.#validateAndRequestApproval();
+      await this.#drive();
     });
   }
 
@@ -128,10 +190,10 @@ export class Delivery {
   allowMoreCorrections(requestId: string): Promise<void> {
     return this.#run(async () => {
       this.#requirePending(requestId, 'allow-more-corrections');
-      this.#pending = undefined;
-      this.#cycleLimit += MAX_CORRECTION_CYCLES;
-      this.#monitoringSince = this.ports.now();
-      this.#move('Active', 'CorrectionLimitExtended', String(this.#cycleLimit));
+      this.#r.pending = undefined;
+      this.#r.cycleLimit += MAX_CORRECTION_CYCLES;
+      this.#r.monitoringSince = this.ports.now();
+      this.#move('Active', 'CorrectionLimitExtended', String(this.#r.cycleLimit));
       this.#move('Monitoring', 'MonitoringResumed');
     });
   }
@@ -144,8 +206,8 @@ export class Delivery {
   resume(): Promise<void> {
     return this.#run(async () => {
       this.#require('Paused');
-      this.#monitoringSince = this.ports.now();
-      this.#reason = undefined;
+      this.#r.monitoringSince = this.ports.now();
+      this.#r.reason = undefined;
       this.#move('Monitoring', 'DeliveryResumed');
     });
   }
@@ -165,23 +227,25 @@ export class Delivery {
   /** Stops future work and leaves external effects untouched (INV-42). */
   cancel(): Promise<void> {
     return this.#run(async () => {
-      if (this.#state === 'Cancelled') return;
-      if (!canTransition(this.#state, 'Cancelled')) throw new DeliveryError(`cannot cancel a ${this.#state} delivery`);
-      this.#pending = undefined;
-      this.#approval = undefined;
+      if (this.#r.state === 'Cancelled') return;
+      if (!canTransition(this.#r.state, 'Cancelled')) {
+        throw new DeliveryError(`cannot cancel a ${this.#r.state} delivery`);
+      }
+      this.#r.pending = undefined;
+      this.#r.approval = undefined;
       this.#move('Cancelled', 'DeliveryCancelled');
     });
   }
 
   async #observe(): Promise<void> {
-    if (this.#state !== 'Monitoring' && this.#state !== 'MergeReady') {
-      throw new DeliveryError(`cannot observe a ${this.#state} delivery`);
+    if (this.#r.state !== 'Monitoring' && this.#r.state !== 'MergeReady') {
+      throw new DeliveryError(`cannot observe a ${this.#r.state} delivery`);
     }
     const readiness = await this.#refresh();
     if (readiness === undefined || readiness.result === 'ready') return;
     if (readiness.actionable.length > 0) {
       await this.#correct(readiness.actionable);
-    } else if (this.ports.now() - this.#monitoringSince >= REVIEW_WINDOW_MS) {
+    } else if (this.ports.now() - this.#r.monitoringSince >= REVIEW_WINDOW_MS) {
       this.#pause(`review window elapsed: ${readiness.blockers.join('; ')}`);
     }
   }
@@ -190,56 +254,115 @@ export class Delivery {
   async #refresh(): Promise<Readiness | undefined> {
     let evidence;
     try {
-      evidence = await this.ports.gitlab.getEvidence(this.#mergeRequest!);
+      evidence = await this.ports.gitlab.getEvidence(this.#r.mergeRequest!);
     } catch (error) {
-      this.#readiness = undefined;
+      this.#r.readiness = undefined;
       this.#leaveMergeReady('evidence unavailable');
       this.#pause(`evidence unavailable: ${error instanceof Error ? error.message : String(error)}`);
       return undefined;
     }
-    const readiness = evaluateReadiness(evidence, { revision: this.#publishedRevision!, target: this.#target! });
-    this.#readiness = readiness;
+    const current = { revision: this.#r.publishedRevision!, target: this.#r.target! };
+    const readiness = evaluateReadiness(evidence, current);
+    this.#r.readiness = readiness;
 
     if (readiness.result !== 'ready') this.#leaveMergeReady(readiness.blockers.join('; '));
-    else if (this.#state === 'Monitoring') {
-      this.#move('MergeReady', 'DeliveryMarkedMergeReady', this.#publishedRevision!);
+    else if (this.#r.state === 'Monitoring') {
+      this.#move('MergeReady', 'DeliveryMarkedMergeReady', current.revision);
     }
     return readiness;
   }
 
   #leaveMergeReady(reason: string): void {
-    if (this.#state !== 'MergeReady') return;
-    this.#monitoringSince = this.ports.now();
+    if (this.#r.state !== 'MergeReady') return;
+    this.#r.monitoringSince = this.ports.now();
     this.#move('Monitoring', 'MergeReadinessInvalidated', reason);
   }
 
   async #correct(findings: readonly Finding[]): Promise<void> {
-    if (this.#cycle >= this.#cycleLimit) {
-      this.#move('Active', 'CorrectionLimitReached', String(this.#cycle));
-      this.#ask({ id: this.#nextRequestId(), kind: 'allow-more-corrections', cycle: this.#cycle });
+    if (this.#r.cycle >= this.#r.cycleLimit) {
+      this.#move('Active', 'CorrectionLimitReached', String(this.#r.cycle));
+      this.#ask({ id: this.#nextRequestId(), kind: 'allow-more-corrections', cycle: this.#r.cycle });
       return;
     }
-    this.#cycle += 1;
-    this.#findings = findings;
+    this.#r.cycle += 1;
+    this.#r.findings = findings;
+    this.#r.step = { kind: 'fix', next: 'approval' };
     this.#move('Active', 'CorrectionStarted', findings.map((f) => f.summary).join('; '));
-    await this.ports.agent.fix(findings);
-    await this.#validateAndRequestApproval();
+    await this.#drive();
+  }
+
+  /** Runs steps until a human is needed, the delivery blocks or it is published. */
+  async #drive(): Promise<void> {
+    while (this.#r.state === 'Active' && this.#r.step) {
+      this.#save(); // the intent is durable before any effect
+      await this.#perform(this.#r.step);
+    }
+  }
+
+  #perform(step: Step): Promise<void> {
+    switch (step.kind) {
+      case 'prepare':
+        return this.#prepare();
+      case 'fix':
+        return this.#fix(step);
+      case 'validate':
+        return this.#validateAndAsk(step.next);
+      case 'publish':
+        return this.#authorize();
+      case 'commit':
+        return this.#commit(step.authorized);
+      case 'push':
+        return this.#push(step.revision, step.branch);
+      case 'merge-request':
+        return this.#openMergeRequest(step.revision, step.branch);
+    }
+  }
+
+  async #prepare(): Promise<void> {
+    const initial = await this.ports.repository.inspect();
+    this.#r.initialContentId = initial.contentId;
+    this.#r.sourceBranch = initial.branch;
+    this.#r.findings = await this.ports.agent.review();
+    this.#r.step =
+      this.#r.findings.length > 0
+        ? { kind: 'fix', next: 'select-target', before: initial }
+        : { kind: 'validate', next: 'select-target' };
+  }
+
+  /** The agent never runs twice on top of changes it may already have made (NFR-03). */
+  async #fix(step: Extract<Step, { kind: 'fix' }>): Promise<void> {
+    const current = await this.ports.repository.inspect();
+    const before = step.before ?? current;
+    if (!step.before) {
+      this.#r.step = { ...step, before };
+      this.#save();
+    }
+    if (current.branch !== before.branch || current.baseRevision !== before.baseRevision) {
+      this.#block('branch or HEAD changed during a correction');
+      return;
+    }
+    if (current.contentId === before.contentId) {
+      await this.ports.agent.fix(this.#r.findings, step.feedback);
+    } else {
+      this.#record('ExistingChangesKept', 'working copy already changed; sent to validation');
+    }
+    this.#r.step = { kind: 'validate', next: step.next };
   }
 
   /** Content the developer did not bring needs functional approval (INV-41). */
   #needsApproval(snapshot: Snapshot): boolean {
-    return this.#publishedRevision !== undefined || snapshot.contentId !== this.#initialContentId;
+    return this.#r.publishedRevision !== undefined || snapshot.contentId !== this.#r.initialContentId;
   }
 
   #binding(snapshot: Snapshot): ApprovalBinding {
     return {
       projectId: this.projectId,
       deliveryId: this.id,
-      cycle: this.#cycle,
+      cycle: this.#r.cycle,
       action: 'publish-correction',
       contentId: snapshot.contentId,
       baseRevision: snapshot.baseRevision,
-      target: this.#target!,
+      target: this.#r.target!,
     };
   }
 
@@ -255,7 +378,7 @@ export class Delivery {
       this.#block('checks ran against different content');
       return undefined;
     }
-    this.#validatedContentId = snapshot.contentId;
+    this.#r.validatedContentId = snapshot.contentId;
     return snapshot;
   }
 
@@ -263,87 +386,162 @@ export class Delivery {
     this.#ask({ id: this.#nextRequestId(), kind: 'validate-correction', binding: this.#binding(validated) });
   }
 
-  async #validateAndRequestApproval(): Promise<void> {
+  async #validateAndAsk(next: Next): Promise<void> {
     const validated = await this.#validate();
-    if (validated) this.#requestApproval(validated);
+    if (!validated) return;
+    if (next === 'approval') {
+      if (!validated.uncommitted && validated.baseRevision === this.#r.publishedRevision) {
+        this.#r.step = undefined;
+        this.#pause('the correction produced no change to publish');
+        return;
+      }
+      this.#requestApproval(validated);
+      return;
+    }
+    const options = await this.ports.gitlab.listBranches();
+    this.#ask({ id: this.#nextRequestId(), kind: 'select-target', options });
   }
 
-  async #publishOrRequestValidation(): Promise<void> {
+  async #authorize(): Promise<void> {
     let snapshot: Snapshot | undefined = await this.ports.repository.inspect();
-    if (snapshot.contentId !== this.#validatedContentId) snapshot = await this.#validate();
+    if (snapshot.contentId !== this.#r.validatedContentId) snapshot = await this.#validate();
     if (!snapshot) return;
-    if (snapshot.branch !== this.#sourceBranch) {
-      this.#block(`working branch changed from ${this.#sourceBranch} to ${snapshot.branch}`);
+    if (snapshot.branch !== this.#r.sourceBranch) {
+      this.#block(`working branch changed from ${this.#r.sourceBranch} to ${snapshot.branch}`);
       return;
     }
 
-    const needsApproval = this.#needsApproval(snapshot);
-    const approved = this.#approval !== undefined && sameBinding(this.#approval, this.#binding(snapshot));
-    if (this.#approval !== undefined && !approved) {
-      this.#approval = undefined;
+    const { approval } = this.#r;
+    const approved = approval !== undefined && sameBinding(approval, this.#binding(snapshot));
+    if (approval !== undefined && !approved) {
+      this.#r.approval = undefined;
       this.#record('ApprovalInvalidated', 'content or context changed after approval');
     }
-    if (needsApproval && !approved) {
+    if (this.#needsApproval(snapshot) && !approved) {
       this.#requestApproval(snapshot);
       return;
     }
-    await this.#publish(snapshot);
+    this.#r.step = { kind: 'commit', authorized: snapshot };
   }
 
-  async #publish(authorized: Snapshot): Promise<void> {
-    const commit = await this.ports.repository.commit();
-    this.#approval = undefined;
+  async #commit(authorized: Snapshot): Promise<void> {
+    const current = await this.ports.repository.inspect();
+    let commit: Commit | undefined;
+    if (current.baseRevision !== authorized.baseRevision) {
+      commit = await this.ports.repository.head(); // possibly made before an interruption
+    } else if (current.contentId !== authorized.contentId || current.branch !== authorized.branch) {
+      this.#r.step = { kind: 'publish' }; // authorization no longer applies
+      return;
+    } else if (!current.uncommitted) {
+      // The authorized content is already committed: publish HEAD as it is.
+      this.#r.approval = undefined;
+      this.#r.step = { kind: 'push', revision: current.baseRevision, branch: current.branch };
+      return;
+    } else {
+      commit = await this.ports.repository.commit();
+    }
     // Verify the commit itself, not the earlier working tree (INV-08, INV-09).
     if (
-      commit.contentId !== authorized.contentId ||
+      commit?.contentId !== authorized.contentId ||
       commit.parent !== authorized.baseRevision ||
       commit.branch !== authorized.branch
     ) {
       this.#block('commit differs from the authorized content, base or branch; nothing was pushed');
       return;
     }
-    const sourceBranch = authorized.branch;
-    const target = this.#target!;
-    await this.ports.repository.push({ revision: commit.revision, sourceBranch });
-    this.#publishedRevision = commit.revision;
-    const mergeRequest = await this.ports.gitlab.createOrGetMergeRequest({ sourceBranch, target });
-    this.#mergeRequest = mergeRequest;
+    this.#r.approval = undefined;
+    this.#r.step = { kind: 'push', revision: commit.revision, branch: commit.branch };
+  }
+
+  async #push(revision: string, branch: string): Promise<void> {
+    if (!(await this.ports.repository.remoteContains(branch, revision))) {
+      const published = this.#r.publishedRevision;
+      if (published !== undefined && (await this.ports.repository.remoteHead(branch)) !== published) {
+        this.#block('remote branch no longer holds the last published revision; nothing was pushed');
+        return;
+      }
+      await this.ports.repository.push({ revision, sourceBranch: branch });
+    }
+    this.#r.publishedRevision = revision;
+    this.#r.step = { kind: 'merge-request', revision, branch };
+  }
+
+  /** Looks for the merge request first, so a lost response never duplicates it. */
+  async #openMergeRequest(revision: string, branch: string): Promise<void> {
+    const request = { sourceBranch: branch, target: this.#r.target! };
+    const existing = await this.ports.gitlab.findMergeRequest(request);
+    const known = this.#r.mergeRequest;
+    if (known && existing?.iid !== known.iid) {
+      this.#block(`merge request ${known.iid} is no longer open for this branch and target`);
+      return;
+    }
+    const mergeRequest = existing ?? (await this.ports.gitlab.createMergeRequest(request));
     if (
-      mergeRequest.sourceBranch !== sourceBranch ||
-      mergeRequest.target !== target ||
-      mergeRequest.headRevision !== commit.revision
+      mergeRequest.sourceBranch !== request.sourceBranch ||
+      mergeRequest.target !== request.target ||
+      mergeRequest.headRevision !== revision
     ) {
       this.#block('merge request does not match the published branch, target and revision');
       return;
     }
-    this.#monitoringSince = this.ports.now();
-    this.#readiness = undefined;
-    this.#move('Monitoring', 'PublicationConfirmed', commit.revision);
+    this.#r.mergeRequest = mergeRequest;
+    this.#r.monitoringSince = this.ports.now();
+    this.#r.readiness = undefined;
+    this.#r.step = undefined;
+    this.#move('Monitoring', 'PublicationConfirmed', revision);
   }
 
   /** Serializes commands so a decision cannot be applied twice (FR-20). */
   #run(command: () => Promise<void>): Promise<void> {
-    const next = this.#queue.then(async () => {
+    const byId = queues.get(this.ports.store) ?? new Map<string, Promise<unknown>>();
+    queues.set(this.ports.store, byId);
+    const next = (byId.get(this.id) ?? Promise.resolve()).then(async () => {
+      this.#load();
       try {
         await command();
+        this.#save();
       } catch (error) {
         // An adapter failure leaves the outcome unknown: fail closed (INV-13).
-        if (!(error instanceof DeliveryError) && canTransition(this.#state, 'Blocked')) {
+        if (!(error instanceof DeliveryError) && canTransition(this.#r.state, 'Blocked')) {
           this.#block(`adapter failure, outcome unknown: ${error instanceof Error ? error.message : String(error)}`);
+          try {
+            this.#save();
+          } catch {
+            this.#load(); // the last saved checkpoint stands
+          }
         }
         throw error;
       }
     });
-    this.#queue = next.catch(() => undefined);
+    byId.set(
+      this.id,
+      next.catch(() => undefined),
+    );
     return next;
   }
 
+  #load(): void {
+    const stored = this.ports.store.load(this.id);
+    if (!stored) return;
+    const record = stored.record as DeliveryRecord;
+    if (record.schema !== 1) throw new DeliveryError(`unsupported record schema for delivery ${this.id}`);
+    if (record.projectId !== this.projectId) {
+      throw new DeliveryError(`delivery ${this.id} belongs to another project`);
+    }
+    this.#r = record;
+    this.#version = stored.version;
+  }
+
+  #save(): void {
+    this.#version = this.ports.store.save(this.id, this.#version, this.#r);
+  }
+
   #require(state: DeliveryState): void {
-    if (this.#state !== state) throw new DeliveryError(`expected ${state}, delivery is ${this.#state}`);
+    if (this.#r.state !== state) throw new DeliveryError(`expected ${state}, delivery is ${this.#r.state}`);
   }
 
   #requirePending<K extends ActionRequest['kind']>(id: string, kind: K): Extract<ActionRequest, { kind: K }> {
-    const pending = this.#pending;
+    const { pending } = this.#r;
     if (pending?.id !== id || pending.kind !== kind) {
       throw new DeliveryError(`request ${id} is not pending (stale or already decided)`);
     }
@@ -351,34 +549,36 @@ export class Delivery {
   }
 
   #nextRequestId(): string {
-    this.#requests += 1;
-    return `${this.id}-action-${this.#requests}`;
+    this.#r.requests += 1;
+    return `${this.id}-action-${this.#r.requests}`;
   }
 
   #ask(request: ActionRequest): void {
-    this.#pending = request;
+    this.#r.pending = request;
+    this.#r.step = undefined;
     this.#move('AwaitingHuman', 'HumanActionRequested', `${request.kind} ${request.id}`);
   }
 
   #pause(reason: string): void {
-    this.#reason = reason;
+    this.#r.reason = reason;
     this.#move('Paused', 'DeliveryPaused', reason);
   }
 
+  /** Keeps the step, so that reconcile() knows what was being done. */
   #block(reason: string): void {
-    this.#reason = reason;
-    this.#pending = undefined;
-    this.#approval = undefined;
+    this.#r.reason = reason;
+    this.#r.pending = undefined;
+    this.#r.approval = undefined;
     this.#move('Blocked', 'DeliveryBlocked', reason);
   }
 
   #move(to: DeliveryState, type: string, detail = ''): void {
-    if (!canTransition(this.#state, to)) throw new Error(`invalid transition ${this.#state} -> ${to}`);
-    this.#state = to;
+    if (!canTransition(this.#r.state, to)) throw new Error(`invalid transition ${this.#r.state} -> ${to}`);
+    this.#r.state = to;
     this.#record(type, detail);
   }
 
   #record(type: string, detail: string): void {
-    this.#events.push({ at: this.ports.now(), type, detail });
+    this.#r.events.push({ at: this.ports.now(), type, detail });
   }
 }
