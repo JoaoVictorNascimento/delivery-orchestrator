@@ -11,6 +11,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -18,7 +19,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, resolve, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Commit, RepositoryPort, Snapshot } from '../../application/ports.js';
 import { type Check, runCheck } from './checks.js';
@@ -86,13 +87,43 @@ const fileIdentity = (path: string): string | undefined => {
   return stat && `${stat.dev}:${stat.ino}`;
 };
 
+/** Every path the system passes through to open `file`, symbolic links included. */
+function pathsVisited(file: string): string[] {
+  const absolute = isAbsolute(file) ? file : `${process.cwd()}${sep}${file}`; // keeps ".."
+  const visited: string[] = [];
+  const pending = absolute.split(sep);
+  let at = parse(absolute).root; // never itself a link, so ".." is its parent
+  for (let links = 0; pending.length > 0; ) {
+    const part = pending.shift()!;
+    if (part === '' || part === '.') continue;
+    if (part === '..') {
+      at = dirname(at);
+      continue;
+    }
+    const next = join(at, part);
+    visited.push(next);
+    if (!lstatSync(next).isSymbolicLink()) {
+      at = next;
+      continue;
+    }
+    if (++links > 40) throw new RepositoryRefused(`too many symbolic links: ${file}`);
+    const target = readlinkSync(next);
+    if (isAbsolute(target)) at = parse(target).root;
+    pending.unshift(...target.split(sep));
+  }
+  return visited;
+}
+
 /** Whether `gitDir` is a registered linked worktree of `common` whose working copy is `root`. */
 function pointsBack(gitDir: string, common: string, root: string): boolean {
   if (dirname(gitDir) !== join(common, 'worktrees')) return false;
   try {
     // The path may be relative to the Git directory (worktree.useRelativePaths).
     const back = readFileSync(join(gitDir, 'gitdir'), 'utf8').trim();
-    return realpathSync(resolve(gitDir, back)) === join(root, '.git');
+    const dot = resolve(gitDir, back);
+    // The directory is compared by inode, so another spelling is accepted. Not the
+    // file itself: a hard link to it could sit in any directory.
+    return basename(dot) === '.git' && fileIdentity(dirname(dot)) === fileIdentity(root);
   } catch {
     return false;
   }
@@ -184,13 +215,10 @@ export class GitRepository implements RepositoryPort {
     const owned = new Set(
       [this.#options.root, this.#options.gitCommonDir, ...listed].map(fileIdentity).filter((id) => id !== undefined),
     );
-    for (const start of [real, resolve(file)]) {
-      for (let at = start; at !== dirname(at); at = dirname(at)) {
-        const id = fileIdentity(at);
-        if (id !== undefined && owned.has(id)) return true;
-      }
-    }
-    return false;
+    return pathsVisited(file).some((path) => {
+      const id = fileIdentity(path);
+      return id !== undefined && owned.has(id);
+    });
   }
 
   async #worktrees(context: Context): Promise<{ path: string; branch?: string }[]> {
@@ -329,18 +357,24 @@ export class GitRepository implements RepositoryPort {
     }
   }
 
+  /** HEAD for acting on: also refuses a branch that another working copy uses. */
   async #head(context: Context): Promise<Head> {
+    const head = await this.#readHead(context);
+    // Moving such a branch would leave that copy's index reverting the commit.
+    const here = fileIdentity(this.#options.root);
+    const shared = (await this.#worktrees(context)).find(
+      (worktree) => worktree.branch === `refs/heads/${head.branch}` && fileIdentity(worktree.path) !== here,
+    );
+    if (shared) throw new RepositoryRefused(`the branch is also checked out in ${shared.path}`);
+    return head;
+  }
+
+  async #readHead(context: Context): Promise<Head> {
     const ref = await this.#git.run([...context.args, 'symbolic-ref', '-q', 'HEAD']);
     const name = ref.stdout.trim();
     if (ref.code !== 0 || !name.startsWith('refs/heads/')) throw new RepositoryRefused('HEAD is not on a branch');
     const revision = await this.#git.run([...context.args, 'rev-parse', '-q', '--verify', `${name}^{commit}`]);
     if (revision.code !== 0) throw new RepositoryRefused('the branch has no commit yet');
-    // Moving a branch that another working copy uses would leave its index reverting the commit.
-    const here = fileIdentity(this.#options.root);
-    const shared = (await this.#worktrees(context)).find(
-      (worktree) => worktree.branch === name && fileIdentity(worktree.path) !== here,
-    );
-    if (shared) throw new RepositoryRefused(`the branch is also checked out in ${shared.path}`);
     return { branch: name.slice('refs/heads/'.length), revision: revision.stdout.trim() };
   }
 
@@ -401,7 +435,7 @@ export class GitRepository implements RepositoryPort {
       const file = await this.#git.userConfig(context.gitDir, key, 'path');
       if (file === undefined) continue;
       const found = statSync(resolve(this.#options.root, file), { throwIfNoEntry: false });
-      if (file !== '/dev/null' && found && !found.isFile()) {
+      if (file !== '' && file !== '/dev/null' && found && !found.isFile()) {
         throw new RepositoryRefused(`${key} is not a regular file: ${file}`);
       }
       args.push('-c', `${key}=${file}`);
@@ -521,7 +555,8 @@ export class GitRepository implements RepositoryPort {
       // Unreadable (power loss): ownership of index.lock cannot be proven, so leave it.
     }
     if (existsSync(files.lock) && sha256(readFileSync(files.lock)) === journal.index) {
-      const head = await this.#head(context);
+      // Only finishes what was already done, so a branch shared since then does not matter.
+      const head = await this.#readHead(context);
       if (head.branch === journal.branch && head.revision === journal.revision) renameSync(files.lock, files.index);
       else rmSync(files.lock);
     }

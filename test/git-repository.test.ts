@@ -294,6 +294,10 @@ describe('findings of the independent review', () => {
     symlinkSync(join(sandbox, 'outside', 'config.json'), join(linked, 'out.json'));
     symlinkSync(main, join(sandbox, 'alias'));
     symlinkSync(join(main, 'sub'), join(sandbox, 'outside', 'link'));
+    symlinkSync(join(sandbox, 'outside', 'config.json'), join(main, 'chosen.json'));
+    symlinkSync(join(main, 'chosen.json'), join(sandbox, 'outside', 'hop.json'));
+    symlinkSync('../../outside', join(main, 'sub', 'away'));
+    symlinkSync(join(main, 'sub', 'away'), join(sandbox, 'outside', 'hop-dir'));
     const inside = [
       join(main, 'config.json'),
       join(linked, 'out.json'), // stored outside, but the repository chooses where it points
@@ -301,6 +305,8 @@ describe('findings of the independent review', () => {
       `${sandbox}/outside/link/../config.json`, // opens main/config.json
       join(sandbox, 'after-move', 'config.json'),
       join(main, '.git', 'config'),
+      join(sandbox, 'outside', 'hop.json'), // passes through a link the repository owns
+      join(sandbox, 'outside', 'hop-dir', 'config.json'),
     ];
     if (existsSync(join(sandbox, 'REPO'))) inside.push(join(sandbox, 'REPO', 'config.json')); // case-insensitive disk
     for (const path of inside) expect(await repository.contains(path), path).toBe(true);
@@ -348,15 +354,59 @@ describe('findings of the independent review', () => {
     expect(state(main)).toEqual(before);
   });
 
-  it('accepts a linked worktree recorded with a relative path', async () => {
+  // Git records and reads relative worktree paths from 2.48.
+  const [major = 0, minor = 0] = execFileSync('git', ['--version'], { encoding: 'utf8' }).split(' ')[2]!.split('.').map(Number);
+
+  it.skipIf(major === 2 && minor < 48)('accepts a linked worktree recorded with a relative path', async () => {
     const main = createRepository();
     const linked = join(sandbox, 'linked');
     git(main, 'worktree', 'add', '-q', '-b', 'feature/linked', linked);
-    // What `git worktree add --relative-paths` records (Git 2.48+), written by hand for older Git.
+    // What `git worktree add --relative-paths` records.
     write(main, '.git/worktrees/linked/gitdir', '../../../../linked/.git\n');
     write(linked, 'app.txt', 'linked\n');
     const repository = await open(linked);
     expect(await repository.commit(await repository.inspect())).toBeDefined();
+  });
+
+  it('accepts a worktree registered under another spelling of its path', async () => {
+    const main = createRepository();
+    const linked = join(sandbox, 'linked');
+    git(main, 'worktree', 'add', '-q', '-b', 'feature/linked', linked);
+    symlinkSync(sandbox, join(sandbox, 'other-name'));
+    write(main, '.git/worktrees/linked/gitdir', `${join(sandbox, 'other-name', 'linked', '.git')}\n`);
+    await expect((await open(linked)).inspect()).resolves.toBeDefined();
+  });
+
+  it('refuses a hard link to the .git file of a linked worktree', async () => {
+    const main = createRepository();
+    const linked = join(sandbox, 'linked');
+    git(main, 'worktree', 'add', '-q', '-b', 'feature/linked', linked);
+    const impostor = join(sandbox, 'impostor');
+    mkdirSync(impostor);
+    linkSync(join(linked, '.git'), join(impostor, '.git'));
+    const repository = new GitRepository({ root: impostor, gitCommonDir: join(main, '.git'), checks: [PASS], env });
+    await expect(repository.inspect()).rejects.toThrow('another working copy');
+  });
+
+  it('finishes an interrupted commit even if the branch was shared since', async () => {
+    const root = createRepository();
+    const repository = await open(root, {
+      onStage: (stage) => {
+        if (stage === 'ref-updated') throw new Error('stopped');
+      },
+    });
+    await expect(repository.commit(await repository.inspect())).rejects.toThrow('stopped');
+    git(root, 'worktree', 'add', '-q', '-f', join(sandbox, 'second'), 'feature/synthetic');
+
+    await expect((await open(root)).inspect()).rejects.toThrow('also checked out');
+    expect(existsSync(join(root, '.git', 'index.lock'))).toBe(false);
+    expect(git(root, 'status', '--porcelain')).toBe('');
+  });
+
+  it('accepts an empty ignore file setting, as Git does', async () => {
+    const root = createRepository();
+    git(root, 'config', 'core.excludesFile', '');
+    await expect((await open(root)).inspect()).resolves.toBeDefined();
   });
 
   it('refuses to inspect when the developer configuration cannot be read', async () => {

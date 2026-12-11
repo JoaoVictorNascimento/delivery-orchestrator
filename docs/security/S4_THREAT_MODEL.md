@@ -16,7 +16,7 @@ The configuration names the canonical root and the Git common directory. Every o
 - the common directory Git discovers is the configured one;
 - in a main working copy, `.git` is its own directory, so a `.git` file borrowing another repository is refused (this also refuses `--separate-git-dir` and submodule checkouts);
 - for a linked worktree, its Git directory is registered under `<common>/worktrees` and points back to this root;
-- the branch is not checked out in any other working copy (a stale entry counts until `git worktree prune`);
+- the branch is not checked out in any other working copy (a stale entry counts until `git worktree prune`). A branch being rebased or bisected elsewhere is not detected; reaching that state needs a forced checkout, and Git then refuses to overwrite the ref;
 - HEAD is a branch with a commit (not detached or unborn; a symbolic branch is followed, as Git does) and no merge, rebase, cherry-pick, revert or bisect is in progress.
 
 `repositoryId` (hash of root and common directory) is part of every snapshot, is stored with the delivery and is bound into approvals, so resuming a delivery against another checkout blocks it. Branch and HEAD are bound in the snapshot and re-verified at commit time.
@@ -56,7 +56,7 @@ Child processes get an allow-list environment, never a copy of the parent's. `GI
 
 Checks run repository code. This is **not a sandbox**: they can read any file the user can read (including CLI logins, by absolute path) and use the network. Configure only checks you would run yourself.
 
-The check list is explicit and must be non-empty, and the CLI refuses a configuration file stored in, or reached through, a working copy or the Git directory of the repository (symlinks followed, compared by inode, hard links refused), so repository content cannot weaken it.
+The check list is explicit and must be non-empty, and the CLI refuses a configuration file stored in, or reached through, a working copy or the Git directory of the repository (every symlink hop followed, compared by inode, hard links refused), so repository content cannot weaken it.
 
 ## Process lifetime
 
@@ -78,4 +78,4 @@ A kill during `commit` leaves either nothing (an unreferenced object, possibly o
 - A kill leaves temporary directories behind, and a Git command that was blocked may outlive the orchestrator. A journal made unreadable by a power loss is discarded and an `index.lock` may need manual removal.
 - Checks see ignored files, so a pass can depend on content that is not committed.
 - Commits are not signed.
-- macOS and Linux only.
+- macOS and Linux only, Git 2.36 or later.

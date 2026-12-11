@@ -116,7 +116,7 @@ export class GitRunner {
       child.on('error', reject);
       child.stdin.on('error', () => {}); // the child may exit without reading it
       child.on('close', (code, signal) => {
-        const stopped = signal ? `git was stopped by ${signal} (time limit ${GIT_TIMEOUT_MS} ms)` : '';
+        const stopped = signal ? `\ngit was stopped by ${signal} (time limit ${GIT_TIMEOUT_MS} ms)` : '';
         const stderr = Buffer.concat(err).toString() + stopped;
         resolve({ code: code ?? -1, stdout: Buffer.concat(out).toString(), stderr });
       });
