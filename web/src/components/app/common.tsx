@@ -90,12 +90,15 @@ export function Fact({ label, children, mono }: { label: string; children: React
 
 export function CancelButton({ delivery }: { delivery: DeliveryDto }) {
   const { t } = useTranslation();
-  const { send, canDecide } = useControlCenter();
+  const { send, canDecide, decided } = useControlCenter();
   // The revision seen when the dialog opened: a change meanwhile refuses the command.
   const [revision, setRevision] = useState<number>();
   return (
     <>
-      <Button variant="destructive" disabled={!canDecide} onClick={() => setRevision(delivery.revision)}>
+      <Button
+        variant="destructive"
+        disabled={!canDecide || decided({ deliveryId: delivery.id, revision: delivery.revision })}
+        onClick={() => setRevision(delivery.revision)}>
         {t('cancel.button')}
       </Button>
       <AlertDialog open={revision !== undefined} onOpenChange={(open) => !open && setRevision(undefined)}>
@@ -108,7 +111,7 @@ export function CancelButton({ delivery }: { delivery: DeliveryDto }) {
             <AlertDialogCancel>{t('cancel.keep')}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
-              disabled={!canDecide}
+              disabled={!canDecide || decided({ deliveryId: delivery.id, revision: revision! })}
               onClick={() => void send(delivery.id, { type: 'cancel', revision: revision! })}
             >
               {t('cancel.confirm')}

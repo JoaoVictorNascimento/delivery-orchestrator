@@ -13,6 +13,8 @@ import { type ApiError, type Command, FEEDBACK_MAX_LENGTH } from './api.js';
 import { type ControlCenter, UnknownDelivery } from './control-center.js';
 
 export const HOST = '127.0.0.1';
+/** Paired with the client's silence limit (web/src/lib/connection.ts). */
+export const HEARTBEAT_MS = 1000;
 const MAX_UNREAD_BYTES = 4 * 1024 * 1024;
 
 const SECURITY_HEADERS = {
@@ -83,7 +85,7 @@ export interface ServerOptions {
 }
 
 export async function startServer(options: ServerOptions) {
-  const { controlCenter, token, webDirectory, port = 0, heartbeatMs = 5000 } = options;
+  const { controlCenter, token, webDirectory, port = 0, heartbeatMs = HEARTBEAT_MS } = options;
   const expected = digest(`Bearer ${token}`);
   const assets = webDirectory ? loadAssets(webDirectory) : new Map<string, { type: string; body: Buffer }>();
   const app = Fastify({

@@ -17,6 +17,9 @@ const PROJECT_ID = 'synthetic-project';
 /** Only these ids ever name a file. */
 const OWN_ID = /^SIM-[0-9a-f]{8}$/;
 
+/** A read of external evidence that takes longer than this counts as failed. */
+export const POLL_TIMEOUT_MS = 30_000;
+
 export class UnknownDelivery extends Error {}
 
 type World = ReturnType<typeof createFakeWorld>;
@@ -35,11 +38,15 @@ export class ControlCenter {
   /** Deliveries with any work running, polls included. */
   readonly #running = new Set<string>();
   readonly #unreadable = new Set<string>();
+  /** Deliveries whose read timed out and has not settled yet; they are not polled again. */
+  readonly #hung = new Set<string>();
+  readonly #pollTimeoutMs: number;
   readonly #listeners = new Set<(snapshot: StateSnapshot, visible: string) => void>();
   #notifying = false;
   #polling: Promise<void> | undefined;
 
-  constructor(directory: string, store: DeliveryStore) {
+  constructor(directory: string, store: DeliveryStore, pollTimeoutMs = POLL_TIMEOUT_MS) {
+    this.#pollTimeoutMs = pollTimeoutMs;
     this.#worldDirectory = join(directory, 'worlds');
     mkdirSync(this.#worldDirectory, { recursive: true, mode: 0o700 });
     // Every save is announced, so that views follow a command while it runs.
@@ -151,17 +158,41 @@ export class ControlCenter {
     const watched = (state: string) => state === 'Monitoring' || state === 'MergeReady';
     for (const { id, state } of this.#list()) {
       const synthetic = this.#open(id);
-      if (!synthetic || !watched(state)) continue;
+      if (!synthetic || !watched(state) || this.#hung.has(id)) continue;
       await this.#exclusive(
         id,
         async () => {
           const delivery = this.#delivery(id);
           if (!watched(delivery.view().state)) return;
           synthetic.world.clock.time += SCENARIOS[synthetic.scenario].elapsePerPoll ?? 0;
-          await delivery.observe();
+          await this.#withinTimeout(id, delivery.observe());
         },
         false,
       ).catch((error: unknown) => console.error(`poll of ${id} failed:`, error instanceof Error ? error.message : error));
+    }
+  }
+
+  /**
+   * A port that never answers must not stop the polling of other deliveries or
+   * the shutdown. The read itself cannot be cancelled, so it is left running
+   * and its delivery is not polled again until it settles.
+   */
+  async #withinTimeout(id: string, work: Promise<void>): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        this.#hung.add(id);
+        void work.then(
+          () => this.#hung.delete(id),
+          () => this.#hung.delete(id),
+        );
+        reject(new Error(`no answer within ${this.#pollTimeoutMs} ms`));
+      }, this.#pollTimeoutMs);
+    });
+    try {
+      await Promise.race([work, timeout]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 

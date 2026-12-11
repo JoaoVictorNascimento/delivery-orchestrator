@@ -2,6 +2,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ApiError, Command, ScenarioId, StateSnapshot } from '../../../../src/server/api.js';
 import { connect, type ConnectionStatus } from '../../lib/connection.js';
+import { isLocked, pruneLocks, type Target, targetOf } from '../../lib/decided.js';
 
 const TOKEN_KEY = 'delivery-token';
 
@@ -27,6 +28,8 @@ interface ControlCenterValue {
   readonly receivedAt: number | undefined;
   /** Decisions are only offered on state known to be current. */
   readonly canDecide: boolean;
+  /** True once a decision on this was accepted, until the state shows its effect. */
+  readonly decided: (target: Target) => boolean;
   readonly outcome: CommandOutcome | undefined;
   readonly sending: boolean;
   readonly dismissOutcome: () => void;
@@ -50,6 +53,7 @@ export function ControlCenterProvider({ children }: { children: ReactNode }) {
   const [outcome, setOutcome] = useState<CommandOutcome>();
   const [sending, setSending] = useState(false);
   const inFlight = useRef(false);
+  const [locks, setLocks] = useState<readonly Target[]>([]);
 
   useEffect(
     () =>
@@ -58,6 +62,7 @@ export function ControlCenterProvider({ children }: { children: ReactNode }) {
         onStatus: setStatus,
         onState(next) {
           setSnapshot(next);
+          setLocks((current) => pruneLocks(current, next));
           setReceivedAt(Date.now());
         },
       }),
@@ -65,7 +70,7 @@ export function ControlCenterProvider({ children }: { children: ReactNode }) {
   );
 
   const post = useCallback(
-    async (path: string, body: unknown): Promise<CommandOutcome> => {
+    async (path: string, body: unknown, target?: Target): Promise<CommandOutcome> => {
       // One submission at a time, so a double click cannot send twice.
       if (inFlight.current) return { kind: 'failed', message: 'another command is being sent' };
       inFlight.current = true;
@@ -79,6 +84,7 @@ export function ControlCenterProvider({ children }: { children: ReactNode }) {
           body: JSON.stringify(body),
         });
         if (response.ok) {
+          if (target) setLocks((current) => [...current, target]);
           result = { kind: 'done', ...(response.status === 201 ? ((await response.json()) as { id: string }) : {}) };
         } else if (response.status === 409) {
           const { message } = (await response.json().catch(() => ({}))) as Partial<ApiError>;
@@ -106,10 +112,14 @@ export function ControlCenterProvider({ children }: { children: ReactNode }) {
       outcome,
       sending,
       dismissOutcome: () => setOutcome(undefined),
-      send: (deliveryId, { type, ...body }) => post(`/api/deliveries/${encodeURIComponent(deliveryId)}/${type}`, body),
+      decided: (target) => isLocked(locks, target),
+      send: (deliveryId, command) => {
+        const { type, ...body } = command;
+        return post(`/api/deliveries/${encodeURIComponent(deliveryId)}/${type}`, body, targetOf(deliveryId, command));
+      },
       start: (scenario) => post('/api/deliveries', { scenario }),
     }),
-    [snapshot, status, receivedAt, outcome, sending, post],
+    [snapshot, status, receivedAt, outcome, sending, locks, post],
   );
 
   return <Context.Provider value={value}>{children}</Context.Provider>;

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FakeAgent } from '../src/adapters/fake/fakes.js';
+import { FakeAgent, FakeGitLab } from '../src/adapters/fake/fakes.js';
 import { SqliteStore } from '../src/adapters/sqlite/store.js';
 import type { DeliveryDto, ScenarioId, StateSnapshot } from '../src/server/api.js';
 import { ControlCenter } from '../src/server/control-center.js';
@@ -457,6 +457,35 @@ describe('live state (AC-11)', () => {
     expect(response.text).toContain('not completed');
     expect((await delivery(id)).state).not.toBe('Completed');
     expect(await events(id, 'DeliveryCompleted')).toBe(0);
+  });
+
+  it('does not let one read that never answers stop the others or the shutdown', async () => {
+    await shutdown();
+    store = new SqliteStore(directory);
+    center = new ControlCenter(directory, store, 100);
+    server = await startServer({ controlCenter: center, token: TOKEN, webDirectory, heartbeatMs: 20 });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const original = FakeGitLab.prototype.getEvidence;
+    let calls = 0;
+    const never = vi.spyOn(FakeGitLab.prototype, 'getEvidence').mockImplementation(function (this: FakeGitLab) {
+      calls += 1;
+      return calls === 1 ? new Promise(() => {}) : original.call(this);
+    });
+    try {
+      const ids = [await start('feedback'), await start('feedback')];
+      for (const id of ids) await decide(id, 'select-target', { branch: 'main' });
+      calls = 0;
+      await center.poll();
+      expect(calls).toBe(2); // both were read; the one that hung did not hold back the other
+      expect(errors.mock.calls.flat().join(' ')).toContain('no answer within 100 ms');
+      calls = 0;
+      await center.poll();
+      expect(calls).toBe(0); // the other now awaits a person; the one still hanging is not asked again
+      await center.idle(); // would never return if a hung read held the queue
+    } finally {
+      never.mockRestore();
+      errors.mockRestore();
+    }
   });
 
   it('shuts down while a client is still connected', async () => {

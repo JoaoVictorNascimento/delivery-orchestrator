@@ -3,8 +3,9 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeliveryDto, StateSnapshot } from '../src/server/api.js';
 import { enUS } from '../web/src/i18n/en-US.js';
-import { connect, type ConnectionStatus, parseEvents } from '../web/src/lib/connection.js';
+import { connect, type ConnectionStatus, parseEvents, SILENCE_MS } from '../web/src/lib/connection.js';
 import { actionItems, currentStage, decisions, stageStatus } from '../web/src/lib/model.js';
+import { isLocked, pruneLocks, targetOf } from '../web/src/lib/decided.js';
 import { isDark, readTheme, saveTheme } from '../web/src/lib/theme.js';
 
 const delivery = (over: Partial<DeliveryDto>, events: string[] = []): DeliveryDto => ({
@@ -114,6 +115,25 @@ describe('live connection', () => {
     stop();
   });
 
+  it('flags a stalled server within the NFR-07 target of a few seconds', async () => {
+    expect(SILENCE_MS).toBeLessThanOrEqual(3000);
+    const server = fakeServer();
+    const statuses: ConnectionStatus[] = [];
+    const stop = connect({
+      token: 't',
+      fetch: server.request,
+      onStatus: (status) => statuses.at(-1) !== status && statuses.push(status),
+      onState: () => {},
+    });
+    await tick();
+    server.send(state(1));
+    await tick(SILENCE_MS - 100);
+    expect(statuses.at(-1)).toBe('live');
+    await tick(200);
+    expect(statuses.at(-1)).toBe('disconnected');
+    stop();
+  });
+
   it('stops retrying when the token is refused', async () => {
     const server = fakeServer();
     server.refuse(401);
@@ -186,5 +206,26 @@ describe('derivations', () => {
     const recorded = [...source.matchAll(/#(?:move|record)\((?:'\w+', )?'([A-Z]\w+)'/g)].map((match) => match[1]!);
     expect(recorded.length).toBeGreaterThan(15);
     expect(recorded.filter((type) => !(type in enUS.event))).toEqual([]);
+  });
+});
+
+describe('decided requests stay locked until the state shows their effect', () => {
+  const snapshot = (...deliveries: DeliveryDto[]): StateSnapshot => ({ simulated: true, deliveries });
+  const request = { id: 'r1', kind: 'select-target', options: ['main'] } as DeliveryDto['pendingRequest'];
+
+  it('keeps a decided request locked while a snapshot still shows it, then releases it', () => {
+    const locks = [targetOf('SIM-00000001', { type: 'approve', requestId: 'r1' })];
+    expect(isLocked(locks, { deliveryId: 'SIM-00000001', requestId: 'r1' })).toBe(true);
+    expect(isLocked(locks, { deliveryId: 'SIM-00000001', requestId: 'r2' })).toBe(false);
+    const stillOpen = pruneLocks(locks, snapshot(delivery({ pendingRequest: request })));
+    expect(stillOpen).toEqual(locks);
+    expect(pruneLocks(stillOpen, snapshot(delivery({ pendingRequest: undefined })))).toEqual([]);
+  });
+
+  it('locks a revision command until the delivery moves past that revision', () => {
+    const locks = [targetOf('SIM-00000001', { type: 'resume', revision: 3 })];
+    expect(pruneLocks(locks, snapshot(delivery({ revision: 3 })))).toEqual(locks);
+    expect(pruneLocks(locks, snapshot(delivery({ revision: 4 })))).toEqual([]);
+    expect(pruneLocks(locks, snapshot())).toEqual([]);
   });
 });

@@ -17,7 +17,7 @@ import { type ActionItem, actionItems, correctionContext, decisions } from '../l
 
 function SelectTarget({ item }: { item: ActionItem }) {
   const { t } = useTranslation();
-  const { send, canDecide } = useControlCenter();
+  const { send, canDecide, decided } = useControlCenter();
   const [branch, setBranch] = useState('');
   const request = item.delivery.pendingRequest;
   if (request?.kind !== 'select-target') return null;
@@ -34,7 +34,7 @@ function SelectTarget({ item }: { item: ActionItem }) {
       </RadioGroup>
       <Button
         className="self-start"
-        disabled={!canDecide || !branch}
+        disabled={!canDecide || !branch || decided({ deliveryId: item.delivery.id, requestId: request.id })}
         onClick={() => void send(item.delivery.id, { type: 'select-target', requestId: request.id, branch })}
       >
         {t('actions.confirmTarget')}
@@ -45,7 +45,7 @@ function SelectTarget({ item }: { item: ActionItem }) {
 
 function ValidateCorrection({ item }: { item: ActionItem }) {
   const { t } = useTranslation();
-  const { send, canDecide } = useControlCenter();
+  const { send, canDecide, decided } = useControlCenter();
   const [checked, setChecked] = useState({ tested: false, reviewed: false });
   const [feedback, setFeedback] = useState('');
   const request = item.delivery.pendingRequest;
@@ -95,7 +95,7 @@ function ValidateCorrection({ item }: { item: ActionItem }) {
         ))}
         <Button
           className="mt-1 self-start"
-          disabled={!canDecide || !checked.tested || !checked.reviewed}
+          disabled={!canDecide || !checked.tested || !checked.reviewed || decided({ deliveryId: item.delivery.id, requestId: request.id })}
           onClick={() => void send(item.delivery.id, { type: 'approve', requestId: request.id })}
         >
           {t('actions.approve')}
@@ -116,7 +116,7 @@ function ValidateCorrection({ item }: { item: ActionItem }) {
         <Button
           variant="outline"
           className="self-start"
-          disabled={!canDecide || !feedback.trim()}
+          disabled={!canDecide || !feedback.trim() || decided({ deliveryId: item.delivery.id, requestId: request.id })}
           onClick={() => void send(item.delivery.id, { type: 'reject', requestId: request.id, feedback: feedback.trim() })}
         >
           {t('actions.reject')}
@@ -128,10 +128,13 @@ function ValidateCorrection({ item }: { item: ActionItem }) {
 
 function Request({ item }: { item: ActionItem }) {
   const { t } = useTranslation();
-  const { send, canDecide } = useControlCenter();
+  const { send, canDecide, decided } = useControlCenter();
   const { delivery, kind } = item;
   const simple = (type: 'resume' | 'reconcile' | 'complete') => (
-    <Button className="self-start" disabled={!canDecide} onClick={() => void send(delivery.id, { type, revision: delivery.revision })}>
+    <Button
+      className="self-start"
+      disabled={!canDecide || decided({ deliveryId: delivery.id, revision: delivery.revision })}
+      onClick={() => void send(delivery.id, { type, revision: delivery.revision })}>
       {t(`actions.${type}`)}
     </Button>
   );
@@ -153,7 +156,7 @@ function Request({ item }: { item: ActionItem }) {
         {kind === 'allow-more-corrections' && (
           <Button
             className="self-start"
-            disabled={!canDecide}
+            disabled={!canDecide || decided({ deliveryId: delivery.id, requestId: item.id })}
             onClick={() => void send(delivery.id, { type: 'allow-more-corrections', requestId: item.id })}
           >
             {t('actions.allow')}

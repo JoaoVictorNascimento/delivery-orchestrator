@@ -7,6 +7,9 @@ import type { StateSnapshot } from '../../../src/server/api.js';
 
 export type ConnectionStatus = 'connecting' | 'live' | 'disconnected' | 'unauthorized';
 
+/** NFR-07: stale state is flagged within seconds. The server sends a heartbeat every second. */
+export const SILENCE_MS = 3000;
+
 export interface ConnectionOptions {
   readonly token: string;
   readonly onState: (snapshot: StateSnapshot) => void;
@@ -34,7 +37,7 @@ export function parseEvents(buffer: string): { events: { event: string; data: st
 }
 
 export function connect(options: ConnectionOptions): () => void {
-  const { token, onState, onStatus, silenceMs = 12_000, retryMs = 1000 } = options;
+  const { token, onState, onStatus, silenceMs = SILENCE_MS, retryMs = 1000 } = options;
   const request = options.fetch ?? fetch.bind(globalThis);
   let stopped = false;
   let abort = new AbortController();
