@@ -10,6 +10,11 @@ export type CrashPoint = (typeof CRASH_POINTS)[number];
 
 type World = ReturnType<typeof createFakeWorld>;
 
+/** The scenario a saved synthetic world belongs to, if the file exists. */
+export function savedScenario(file: string): string | undefined {
+  return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { scenario: string }).scenario : undefined;
+}
+
 /**
  * Restores `world` from `file` and writes it back after every call that changes
  * it. `afterEffect` runs once an effect is saved but before anyone learns of it.
@@ -65,6 +70,7 @@ export function persistWorld(
       return result;
     };
 
+  repository.runChecks = saving(repository.runChecks.bind(repository));
   agent.fix = saving(agent.fix.bind(agent), 'fix');
   repository.commit = saving(repository.commit.bind(repository), 'commit');
   repository.push = saving(repository.push.bind(repository), 'push');

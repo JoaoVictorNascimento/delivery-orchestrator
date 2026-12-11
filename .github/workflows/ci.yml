@@ -18,6 +18,15 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
       - run: node dist/cli/main.js demo --scenario rejection
+      - name: Start the built control center and call it
+        run: |
+          node dist/cli/main.js serve --data-dir "$RUNNER_TEMP/control-center" --port 4319 &
+          server=$!
+          trap 'kill $server' EXIT
+          curl --silent --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:4319/ | grep -q "Delivery Orchestrator"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:4319/api/snapshot)" = 401
+          curl --silent --fail --header "Authorization: Bearer $(cat "$RUNNER_TEMP/control-center/access-token")" \
+            http://127.0.0.1:4319/api/snapshot | grep -q '"simulated":true'
       - name: Kill the demo after a push, then resume it
         run: |
           demo() { node dist/cli/main.js demo --scenario feedback --data-dir "$RUNNER_TEMP/delivery" "$@"; }

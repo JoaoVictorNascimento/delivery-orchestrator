@@ -63,7 +63,14 @@ export class SqliteStore implements DeliveryStore {
       version: number;
       record: string;
     }[];
-    return rows.map(({ id, version, record }) => ({ id, version, record: JSON.parse(record) as unknown }));
+    // A damaged row is returned as null, so that it cannot hide the others.
+    return rows.map(({ id, version, record }) => {
+      try {
+        return { id, version, record: JSON.parse(record) as unknown };
+      } catch {
+        return { id, version, record: null };
+      }
+    });
   }
 
   save(id: string, expectedVersion: number, record: unknown) {

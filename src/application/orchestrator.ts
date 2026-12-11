@@ -113,14 +113,27 @@ function toView(id: string, version: number, r: DeliveryRecord): DeliveryView {
 }
 
 function readRecord(id: string, stored: unknown): DeliveryRecord {
-  const record = stored as DeliveryRecord;
-  if (record.schema !== 1) throw new DeliveryError(`unsupported record schema for delivery ${id}`);
+  const record = stored as DeliveryRecord | null;
+  if (record?.schema !== 1) throw new DeliveryError(`unsupported record schema for delivery ${id}`);
   return record;
 }
 
-/** Read-only views of every stored delivery. It has no effects. */
-export function listDeliveries(store: DeliveryStore): DeliveryView[] {
-  return store.list().map(({ id, version, record }) => toView(id, version, readRecord(id, record)));
+/**
+ * Read-only views of every stored delivery. It has no effects. Without
+ * `onUnreadable`, one unreadable record fails the call; with it, that record is
+ * reported and skipped.
+ */
+export function listDeliveries(store: DeliveryStore, onUnreadable?: (id: string, error: unknown) => void): DeliveryView[] {
+  const views: DeliveryView[] = [];
+  for (const { id, version, record } of store.list()) {
+    try {
+      views.push(toView(id, version, readRecord(id, record)));
+    } catch (error) {
+      if (!onUnreadable) throw error;
+      onUnreadable(id, error);
+    }
+  }
+  return views;
 }
 
 /** Shared by every object for the same delivery, so that their commands never overlap. */
