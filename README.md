@@ -10,7 +10,7 @@ AI coding agents can implement features, but developers still coordinate reviews
 
 ## Planned experience
 
-Start a delivery from Cursor or Codex, follow its progress in a local dashboard, and intervene when a decision or functional validation is required. The workflow stops at a merge-ready GitLab merge request; it never merges automatically.
+Start a delivery from Cursor, Codex or Claude Code, follow its progress in a local dashboard, and intervene when a decision or functional validation is required. The workflow stops at a merge-ready GitLab merge request; it never merges automatically.
 
 ```mermaid
 flowchart TD

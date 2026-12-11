@@ -24,6 +24,20 @@ See [acceptance record](design/M02_ACCEPTANCE.md). The product owner approved al
 
 [M02.1](research/M02_1_ACCEPTANCE.md) is accepted within the scope stated in its record. This does not validate production integration. Deferred risks remain assigned to M03–M07. No new GitLab operations are authorized by this roadmap update. M03 is accepted as recorded in [M03 acceptance](domain/M03_ACCEPTANCE.md). The product owner accepted the documentary M04.1 milestone on 2026-12-11. D-01–D-09 (ADR-001–008) are accepted, with a Claude adapter added to the provider set. This does not authorize implementation or start M04.2–M04.7; each later scope requires separate authorization.
 
+## Delivery slices
+
+Approved on 2026-12-11; see the [acceleration plan](ACCELERATION_PLAN.md). Slices replace the sequential M04.2–M07 path: each design question is answered in the slice that first needs it, and the safety gate before S4 is mandatory.
+
+| Slice | Result | Status |
+|---|---|---|
+| S1 | Synthetic delivery from the CLI, with CI | In progress |
+| S2 | Kill and resume without duplicated effects | Not authorized |
+| S3 | Control center (three screens) | Not authorized |
+| S4 | Real local Git, after the safety gate | Not authorized |
+| S5 | GitLab laboratory | Not authorized |
+| S6 | One real agent | Not authorized |
+| S7 | Remaining P0 | Not authorized |
+
 ## Release progression and priorities
 
 Foundation → Delivery Core → Feedback Loop → Control Center → Resilience → Intelligence → Integrations → Demo → Release Candidate → v1.0. P0: safety, durable delivery, bilingual control center and conditional usage capture; P1: analytics and advanced filters/notifications; P2: automated experiments, optional optimization integrations, budgets and anomaly recommendations. Safety gates apply before any real writes regardless of release label. No promise of release dates or concurrent agent capacity.

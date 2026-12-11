@@ -25,7 +25,7 @@ Recommend **small explicit provider adapters only at demonstrated variability bo
 
 Do not design runtime-loaded plugins, arbitrary provider code, marketplace, generalized adapter SDK or a universal webhook bus in M04.1. Add a new provider when a real feature, safe capability proof, maintenance owner and test evidence exist. GitHub remains future optional hosting.
 
-**Owner amendment (2026-12-11):** a Claude adapter (Claude Code) is part of the adapter set. M02.1 did not exercise Claude Code, so its capabilities are **unverified**: the adapter reports them as such and uses the manual fallback until feasibility evidence and tests exist.
+**Owner amendment (2026-12-11):** a Claude adapter (Claude Code) is part of the adapter set. M02.1 did not exercise Claude Code. [POC-30](../../research/poc-results/POC-30-claude-code-execution.md) later verified non-interactive execution, structured output, resume and skill invocation on one version; isolation and credential containment remain unverified. The adapter must bind each session to its repository root.
 
 ## Consequences and trade-offs
 

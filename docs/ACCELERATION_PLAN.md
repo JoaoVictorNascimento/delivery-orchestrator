@@ -1,6 +1,6 @@
 # Acceleration Plan
 
-**Status:** PROPOSED (2026-12-11). Nothing here changes the roadmap, PRD or accepted decisions until the product owner approves it.
+**Status:** APPROVED by the product owner on 2026-12-11, excluding the optional narrower first release. S1 is authorized.
 
 ## Diagnosis
 
@@ -49,7 +49,7 @@ Rules:
 
 ## Decisions D-01 to D-09
 
-Accepted on 2026-12-11, with a Claude adapter added to D-07. Claude Code capabilities are unverified and need a feasibility probe before its adapter is built.
+Accepted on 2026-12-11, with a Claude adapter added to D-07. [POC-30](research/poc-results/POC-30-claude-code-execution.md) probed Claude Code; isolation and credential containment remain unverified. It is the recommended first real agent for S6.
 
 ## Optional: narrower first release (changes the PRD)
 
@@ -57,7 +57,7 @@ The PRD marks learning, multiple providers, full bilingual UI, usage capture and
 
 ## First week of work
 
-1. Approve this plan.
+1. Plan approved.
 2. One PR: update `ROADMAP.md` and `AGENTS.md` to the slice model and the risk tiers.
 3. Start S1: TypeScript package, Vitest, CI, Delivery state machine and approval binding from the accepted M03 invariants.
 
