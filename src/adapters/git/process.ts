@@ -94,7 +94,10 @@ export class GitRunner {
   async userConfig(gitDir: string, key: string, type: 'path' | 'no-type' = 'no-type'): Promise<string | undefined> {
     const flags = type === 'path' ? ['--type=path'] : [];
     const result = await this.#spawn([`--git-dir=${gitDir}`, 'config', ...flags, '--get', key], undefined, this.#env);
-    return result.code === 0 ? result.stdout.replace(/\n$/, '') : undefined;
+    if (result.code === 0) return result.stdout.replace(/\n$/, '');
+    if (result.code === 1) return undefined; // the key is not set
+    // Treating a broken configuration as unset would drop the developer's ignore rules.
+    throw new Error(`cannot read the Git configuration (${key}): ${result.stderr.trim()}`);
   }
 
   #spawn(args: readonly string[], input: string | undefined, env: Record<string, string>): Promise<GitResult> {
@@ -112,9 +115,11 @@ export class GitRunner {
       child.stderr.on('data', (chunk: Buffer) => err.push(chunk));
       child.on('error', reject);
       child.stdin.on('error', () => {}); // the child may exit without reading it
-      child.on('close', (code) =>
-        resolve({ code: code ?? -1, stdout: Buffer.concat(out).toString(), stderr: Buffer.concat(err).toString() }),
-      );
+      child.on('close', (code, signal) => {
+        const stopped = signal ? `git was stopped by ${signal} (time limit ${GIT_TIMEOUT_MS} ms)` : '';
+        const stderr = Buffer.concat(err).toString() + stopped;
+        resolve({ code: code ?? -1, stdout: Buffer.concat(out).toString(), stderr });
+      });
       child.stdin.end(input ?? '');
     });
   }

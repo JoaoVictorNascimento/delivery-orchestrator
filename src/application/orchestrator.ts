@@ -318,7 +318,8 @@ export class Delivery {
   }
 
   #perform(step: Step): Promise<void> {
-    this.#r.repositoryId ??= this.ports.repository.id; // records saved before S4
+    // Bound by the first step, which only reads; also binds records saved before S4.
+    this.#r.repositoryId ??= this.ports.repository.id;
     if (this.#r.repositoryId !== this.ports.repository.id) {
       this.#block('this delivery belongs to another repository; nothing was done');
       return Promise.resolve();

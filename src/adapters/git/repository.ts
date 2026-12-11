@@ -80,6 +80,24 @@ export const repositoryId = ({ root, gitCommonDir }: RepositoryIdentity): string
 
 const records = (output: string): string[] => output.split('\0').filter((record) => record !== '');
 
+/** Device and inode, so that letter case and symlinks do not matter. */
+const fileIdentity = (path: string): string | undefined => {
+  const stat = statSync(path, { throwIfNoEntry: false });
+  return stat && `${stat.dev}:${stat.ino}`;
+};
+
+/** Whether `gitDir` is a registered linked worktree of `common` whose working copy is `root`. */
+function pointsBack(gitDir: string, common: string, root: string): boolean {
+  if (dirname(gitDir) !== join(common, 'worktrees')) return false;
+  try {
+    // The path may be relative to the Git directory (worktree.useRelativePaths).
+    const back = readFileSync(join(gitDir, 'gitdir'), 'utf8').trim();
+    return realpathSync(resolve(gitDir, back)) === join(root, '.git');
+  } catch {
+    return false;
+  }
+}
+
 /** On a case-insensitive disk such a pair is one file, committed twice. */
 function refuseCaseCollisions(tree: Entries, changes: readonly Change[]): void {
   const fold = (path: string) => path.normalize('NFC').toLowerCase();
@@ -147,26 +165,41 @@ export class GitRepository implements RepositoryPort {
   }
 
   /**
-   * Whether `file` is reached through, or stored in, any working copy of this
-   * repository. Compared by inode, so letter case and symlinks do not matter.
+   * Whether `file` is stored in, or reached through, a working copy or the Git
+   * directory of this repository.
    */
   async contains(file: string): Promise<boolean> {
     const context = await this.#context();
-    const listed = records(await this.#raw(context, ['worktree', 'list', '--porcelain', '-z']))
-      .filter((line) => line.startsWith('worktree '))
-      .map((line) => line.slice('worktree '.length));
-    const identity = (path: string) => {
-      const stat = statSync(path, { throwIfNoEntry: false });
-      return stat && `${stat.dev}:${stat.ino}`;
-    };
-    const owned = new Set([this.#options.root, this.#options.gitCommonDir, ...listed].map(identity));
-    if (statSync(file).nlink > 1) return true; // a hard link may also live inside
-    for (const start of [resolve(file), realpathSync(file)]) {
+    // The native call follows a link before applying "..", as opening the file does.
+    const real = realpathSync.native(file);
+    if (statSync(real).nlink > 1) return true; // a hard link may also live inside
+
+    // A worktree moved by hand is no longer listed where it is, but Git still finds the repository.
+    const from = ['-C', dirname(real), 'rev-parse', '--path-format=absolute', '--git-common-dir'];
+    const found = await this.#git.run(from);
+    const common = fileIdentity(this.#options.gitCommonDir);
+    if (found.code === 0 && fileIdentity(found.stdout.trimEnd()) === common) return true;
+
+    const listed = (await this.#worktrees(context)).map(({ path }) => path);
+    const owned = new Set(
+      [this.#options.root, this.#options.gitCommonDir, ...listed].map(fileIdentity).filter((id) => id !== undefined),
+    );
+    for (const start of [real, resolve(file)]) {
       for (let at = start; at !== dirname(at); at = dirname(at)) {
-        if (owned.has(identity(at))) return true;
+        const id = fileIdentity(at);
+        if (id !== undefined && owned.has(id)) return true;
       }
     }
     return false;
+  }
+
+  async #worktrees(context: Context): Promise<{ path: string; branch?: string }[]> {
+    const worktrees: { path: string; branch?: string }[] = [];
+    for (const line of records(await this.#raw(context, ['worktree', 'list', '--porcelain', '-z']))) {
+      if (line.startsWith('worktree ')) worktrees.push({ path: line.slice('worktree '.length) });
+      else if (line.startsWith('branch ')) worktrees.at(-1)!.branch = line.slice('branch '.length);
+    }
+    return worktrees;
   }
 
   async inspect(): Promise<Snapshot> {
@@ -272,11 +305,8 @@ export class GitRepository implements RepositoryPort {
       if (!lstatSync(dot).isDirectory() || realpathSync(dot) !== gitDir) {
         throw new RepositoryRefused('the .git of a main working copy must be its own directory');
       }
-    } else {
-      const back = readFileSync(join(gitDir!, 'gitdir'), 'utf8').trim();
-      if (realpathSync(back) !== join(root, '.git')) {
-        throw new RepositoryRefused('the worktree Git directory belongs to another working copy');
-      }
+    } else if (!pointsBack(gitDir!, common!, root)) {
+      throw new RepositoryRefused('the worktree Git directory is not registered or belongs to another working copy');
     }
     const context = { gitDir: gitDir!, args: [`--git-dir=${gitDir}`, `--work-tree=${root}`] };
     await this.#refuseUnsafeConfig(context);
@@ -305,6 +335,12 @@ export class GitRepository implements RepositoryPort {
     if (ref.code !== 0 || !name.startsWith('refs/heads/')) throw new RepositoryRefused('HEAD is not on a branch');
     const revision = await this.#git.run([...context.args, 'rev-parse', '-q', '--verify', `${name}^{commit}`]);
     if (revision.code !== 0) throw new RepositoryRefused('the branch has no commit yet');
+    // Moving a branch that another working copy uses would leave its index reverting the commit.
+    const here = fileIdentity(this.#options.root);
+    const shared = (await this.#worktrees(context)).find(
+      (worktree) => worktree.branch === name && fileIdentity(worktree.path) !== here,
+    );
+    if (shared) throw new RepositoryRefused(`the branch is also checked out in ${shared.path}`);
     return { branch: name.slice('refs/heads/'.length), revision: revision.stdout.trim() };
   }
 
@@ -479,7 +515,8 @@ export class GitRepository implements RepositoryPort {
     if (!existsSync(files.journal)) return;
     let journal: { branch?: string; revision?: string; index?: string } = {};
     try {
-      journal = JSON.parse(readFileSync(files.journal, 'utf8')) as typeof journal;
+      const parsed: unknown = JSON.parse(readFileSync(files.journal, 'utf8'));
+      if (typeof parsed === 'object' && parsed !== null) journal = parsed;
     } catch {
       // Unreadable (power loss): ownership of index.lock cannot be proven, so leave it.
     }

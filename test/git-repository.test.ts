@@ -280,20 +280,89 @@ describe('findings of the independent review', () => {
     expect(state(root)).toEqual(before);
   });
 
-  it('recognizes its own files however the path is spelled', async () => {
+  it('recognizes its own files through links, other worktrees and moved ones', async () => {
     const main = createRepository();
     const linked = join(sandbox, 'linked');
     git(main, 'worktree', 'add', '-q', '-b', 'feature/linked', linked);
+    git(main, 'worktree', 'add', '-q', '-b', 'feature/moved', join(sandbox, 'before-move'));
+    renameSync(join(sandbox, 'before-move'), join(sandbox, 'after-move'));
     const repository = await open(linked);
     write(main, 'config.json', '{}');
-    write(sandbox, 'outside.json', '{}');
-    symlinkSync(join(sandbox, 'outside.json'), join(linked, 'link.json'));
+    write(main, 'sub/.keep', '');
+    write(sandbox, 'outside/config.json', '{}'); // decoy for the ".." case
+    write(sandbox, 'after-move/config.json', '{}');
+    symlinkSync(join(sandbox, 'outside', 'config.json'), join(linked, 'out.json'));
     symlinkSync(main, join(sandbox, 'alias'));
-    linkSync(join(main, 'config.json'), join(sandbox, 'hard.json'));
-    const inside = [join(main, 'config.json'), join(linked, 'link.json'), join(sandbox, 'alias', 'config.json')];
+    symlinkSync(join(main, 'sub'), join(sandbox, 'outside', 'link'));
+    const inside = [
+      join(main, 'config.json'),
+      join(linked, 'out.json'), // stored outside, but the repository chooses where it points
+      join(sandbox, 'alias', 'config.json'),
+      `${sandbox}/outside/link/../config.json`, // opens main/config.json
+      join(sandbox, 'after-move', 'config.json'),
+      join(main, '.git', 'config'),
+    ];
     if (existsSync(join(sandbox, 'REPO'))) inside.push(join(sandbox, 'REPO', 'config.json')); // case-insensitive disk
-    for (const path of [...inside, join(sandbox, 'hard.json')]) expect(await repository.contains(path)).toBe(true);
-    expect(await repository.contains(join(sandbox, 'outside.json'))).toBe(false);
+    for (const path of inside) expect(await repository.contains(path), path).toBe(true);
+    expect(await repository.contains(join(sandbox, 'outside', 'config.json'))).toBe(false);
+
+    write(main, 'shared.json', '{}');
+    linkSync(join(main, 'shared.json'), join(sandbox, 'hard.json'));
+    expect(await repository.contains(join(sandbox, 'hard.json'))).toBe(true);
+  });
+
+  /** A directory that claims to be a worktree of `victim` without being registered. */
+  function forgeWorktree(victim: string, gitDir: string, twin: string) {
+    write(gitDir, 'commondir', `${join(victim, '.git')}\n`);
+    write(gitDir, 'gitdir', `${join(twin, '.git')}\n`);
+    write(gitDir, 'HEAD', 'ref: refs/heads/feature/synthetic\n');
+  }
+
+  it('refuses a forged, unregistered worktree', async () => {
+    const victim = createRepository();
+    const twin = join(sandbox, 'twin');
+    mkdirSync(twin);
+    forgeWorktree(victim, join(twin, '.git'), twin);
+    const before = state(victim);
+    const repository = new GitRepository({ root: twin, gitCommonDir: join(victim, '.git'), checks: [PASS], env });
+    await expect(repository.inspect()).rejects.toThrow('not registered');
+    expect(state(victim)).toEqual(before);
+  });
+
+  it('never moves a branch that another working copy has checked out', async () => {
+    const main = createRepository();
+    const second = join(sandbox, 'second');
+    git(main, 'worktree', 'add', '-q', '-f', second, 'feature/synthetic');
+    write(second, 'app.txt', 'second\n');
+    const before = state(main);
+    await expect((await open(second)).inspect()).rejects.toThrow('also checked out');
+    await expect((await open(main)).inspect()).rejects.toThrow('also checked out');
+
+    // Registered by hand, so only the branch check can refuse it.
+    const twin = join(sandbox, 'twin');
+    git(main, 'worktree', 'remove', '--force', second);
+    forgeWorktree(main, join(main, '.git', 'worktrees', 'twin'), twin);
+    write(twin, '.git', `gitdir: ${join(main, '.git', 'worktrees', 'twin')}\n`);
+    const repository = new GitRepository({ root: twin, gitCommonDir: join(main, '.git'), checks: [PASS], env });
+    await expect(repository.inspect()).rejects.toThrow('also checked out');
+    expect(state(main)).toEqual(before);
+  });
+
+  it('accepts a linked worktree recorded with a relative path', async () => {
+    const main = createRepository();
+    const linked = join(sandbox, 'linked');
+    git(main, 'worktree', 'add', '-q', '-b', 'feature/linked', linked);
+    // What `git worktree add --relative-paths` records (Git 2.48+), written by hand for older Git.
+    write(main, '.git/worktrees/linked/gitdir', '../../../../linked/.git\n');
+    write(linked, 'app.txt', 'linked\n');
+    const repository = await open(linked);
+    expect(await repository.commit(await repository.inspect())).toBeDefined();
+  });
+
+  it('refuses to inspect when the developer configuration cannot be read', async () => {
+    const root = createRepository();
+    writeFileSync(join(env['HOME']!, '.gitconfig'), '[broken\n', { flag: 'a' });
+    await expect((await open(root)).inspect()).rejects.toThrow('cannot read the Git configuration');
   });
 
   it('refuses a configuration-defined hook', async () => {
@@ -325,7 +394,7 @@ describe('findings of the independent review', () => {
     await expect((await open(root)).inspect()).rejects.toThrow('differ only in case');
   });
 
-  it.each(['', '{"branch":'])('survives an unreadable journal and leaves an unknown lock', async (content) => {
+  it.each(['', '{"branch":', 'null'])('survives an unreadable journal and leaves an unknown lock', async (content) => {
     const root = createRepository();
     write(root, '.git/delivery-orchestrator.journal', content);
     write(root, '.git/index.lock', 'held');
@@ -598,6 +667,21 @@ describe('delivery over a real repository', () => {
     expect(delivery.view().state).toBe('Monitoring');
     expect(remote.pushed).toEqual([git(root, 'rev-parse', 'HEAD')]);
     expect(git(root, 'status', '--porcelain')).toBe('');
+  });
+
+  it('binds a delivery saved before repositories were identified', async () => {
+    const root = createRepository();
+    const run = world(await open(root));
+    await run.open().start();
+    const stored = run.store.load('D-1')!;
+    const { repositoryId, ...legacy } = stored.record as { repositoryId: string };
+    expect(repositoryId).toBeDefined();
+    run.store.save('D-1', stored.version, legacy);
+
+    const delivery = run.open();
+    await delivery.selectTarget(requestId(delivery), 'main');
+    expect(delivery.view().state).toBe('Monitoring');
+    expect(run.store.load('D-1')!.record).toMatchObject({ repositoryId: run.ports.repository.id });
   });
 
   it('blocks instead of acting on another repository after a restart', async () => {

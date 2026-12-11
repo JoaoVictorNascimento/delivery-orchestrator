@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Inspect, validate and commit in a real local repository (S4). No remote operations. */
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import type { Check } from '../adapters/git/checks.js';
 import { GitRepository, type RepositoryIdentity } from '../adapters/git/repository.js';
@@ -25,7 +25,7 @@ const isCheck = (check: Partial<Check> | null): boolean =>
   (check.env === undefined || (Array.isArray(check.env) && check.env.every((name) => typeof name === 'string')));
 
 async function open(file: string, message: string | undefined): Promise<GitRepository> {
-  const { root, gitCommonDir, checks } = JSON.parse(readFileSync(file, 'utf8')) as Config;
+  const { root, gitCommonDir, checks } = JSON.parse(readFileSync(realpathSync.native(file), 'utf8')) as Config;
   if (!Array.isArray(checks) || !checks.every(isCheck)) {
     throw new Error('checks must be a list of { name, command: [text, ...], timeoutMs?, env? }');
   }
