@@ -1,0 +1,9 @@
+{
+  "finding_id": "SYN-001",
+  "severity": "medium",
+  "description": "Synthetic example: a timeout is not configured on a local request.",
+  "source_evidence": ["fixture/client.py:12", "synthetic test case F-01"],
+  "affected_files": ["fixture/client.py"],
+  "suggested_correction": "Set a bounded timeout on the request.",
+  "validation_results": ["Synthetic assertion: timeout parameter is present."]
+}

@@ -1,8 +1,8 @@
 # M02 Acceptance and Consolidation
 
-**Date:** 2026-11-25. All individual screen prototypes approved by product owner in design discussion. Final milestone is not closed.
+**Date:** 2026-11-25. Product owner approval record: all 13 individual screen prototypes, Unified Prototype v0.1, the visual identity and vector Brand Kit are approved. Product requirements and UX specifications are consolidated. M02 is complete for product design and UX. This is not an implementation, accessibility, responsive behavior or production test claim.
 
-| Screen | Approval | Reference prototype (previously delivered) |
+| Screen | Approval | Reference prototype |
 |---|---|---|
 | Overview | Accepted | overview/index.html |
 | Delivery Details | Accepted | delivery-details/index.html |
@@ -18,23 +18,28 @@
 | Insights | Accepted | insights/index.html |
 | Settings | Accepted | settings/index.html |
 
-Paths above identify previously delivered artifacts, not files included in this documentation-only package. The individual HTML files were present in the working environment when this baseline was prepared; no new browser test is claimed.
+The 13 screen designs and integrated prototype v0.1 are approved design artifacts. Approval does not imply that their production implementation or automated/browser validation is complete.
 
 ## Closure checklist
 
-- [x] Product direction, brand board and design system direction accepted.
-- [x] All 13 screen designs accepted; bilingual flag-and-name Select and five AI Usage charts approved.
-- [x] Consolidated English documentation baseline prepared for repository review.
-- [ ] Review changes against current repository and accept documentation baseline.
-- [ ] Complete vector brand kit, actual SVG/PNG exports and verify small-size fidelity.
-- [ ] Extract and verify official preset tokens; integrate actual shadcn components.
-- [ ] Build unified prototype (React/TypeScript/Vite) with shared shell, synthetic state and navigation.
-- [ ] Validate shared demo journey: branch choice, failed CI, correction rejection and approval, new SHA, readiness, learning and usage.
-- [ ] Validate all states and cross-links; no duplicated actions or code workspace.
-- [ ] Complete EN-US/PT-BR parity, locale persistence and layout verification in both themes.
-- [ ] Run browser regression and accessibility checks; record and resolve blockers.
-- [ ] Final product-owner approval of integrated prototype and M02 closure.
+- [x] Product direction, visual identity and vector Brand Kit approved.
+- [x] All 13 screen designs approved, including bilingual Language Select direction and five AI Usage charts.
+- [x] Unified Prototype v0.1 approved.
+- [x] Product requirements and UX specifications consolidated.
+- [x] M02 closed for product design and UX.
+
+## Future implementation requirements
+
+These requirements remain open and must be carried into implementation and validation milestones; they are not removed or marked implemented by M02 approval:
+
+- React and TypeScript application implementation.
+- Actual shadcn/ui components using official preset `b1Ha08Wri`.
+- Complete EN-US and PT-BR internationalization, including an accessible Language Select with SVG country flags.
+- Accessibility validation against the documented target.
+- Responsive layout validation.
+- Production-level frontend testing, including browser regression.
+- Validate the shared workflow journey, states, navigation, themes and cross-links in the implementation.
 
 ## Technical gate
 
-M02.1 may proceed in parallel. It is not represented as completed by visual approvals. Complete necessary feasibility evidence before closing M04 and enabling real external writes. See ../research/TECHNICAL_FEASIBILITY.md.
+M02.1 is a separate feasibility milestone and is not represented as completed by design approvals. Complete necessary evidence before closing M04 and enabling real external writes. See ../research/TECHNICAL_FEASIBILITY.md.

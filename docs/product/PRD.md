@@ -1,10 +1,12 @@
 # Product Requirements Document
 
-**Version:** 0.3 | **Date:** 2026-11-25 | **Status:** Approved product/design baseline; technical verification and integrated prototype pending
+**Version:** 0.4 | **Date:** 2026-12-11 | **Status:** Approved product/design baseline; implementation and technical verification pending
+
+**0.4 change (product owner):** Claude Code is a supported client and agent provider alongside Cursor and Codex (FR-02, NFR-09).
 
 ## Objective
 
-Automate the preparation, publication, monitoring, correction and learning of GitLab deliveries initiated from Cursor or Codex and supervised through a local dashboard. See [Product Vision](PRODUCT_VISION.md). P0 is required for first functional acceptance; P1 is subsequent improvement. Technical contracts and production architecture are deferred to system design. The approved frontend direction is documented in [Design System](../design/DESIGN_SYSTEM.md). P2 denotes future work. P0 telemetry collection is conditional on provider support; missing counters must never be fabricated.
+Automate the preparation, publication, monitoring, correction and learning of GitLab deliveries initiated from Cursor, Codex or Claude Code and supervised through a local dashboard. See [Product Vision](PRODUCT_VISION.md). P0 is required for first functional acceptance; P1 is subsequent improvement. Technical contracts and production architecture are deferred to system design. The approved frontend direction is documented in [Design System](../design/DESIGN_SYSTEM.md). P2 denotes future work. P0 telemetry collection is conditional on provider support; missing counters must never be fabricated.
 
 ## Actors
 
@@ -48,7 +50,7 @@ Resume reconciles all local and remote effects and returns to the appropriate st
 | ID | Priority | Requirement and acceptance |
 |---|---|---|
 | FR-01 | P0 | Register repositories, rules, tests, branches and reviewer settings; two projects coexist without sharing private knowledge. |
-| FR-02 | P0 | Shared skill supports start, status, resume, pause, dry-run and doctor in Cursor and Codex; both recover the same delivery; status and doctor do not mutate remote state. |
+| FR-02 | P0 | Shared skill supports start, status, resume, pause, dry-run and doctor in Cursor, Codex and Claude Code; each recovers the same delivery; status and doctor do not mutate remote state. |
 | FR-03 | P0 | Inspect branch, remote, diff, staging and existing changes; record initial snapshot; unrelated or unexpected staging blocks or requests a decision. |
 | FR-04 | P0 | Load rules and existing Finding; record rule origins, skill version, files and review outcomes; missing skill is reported, never simulated. |
 | FR-05 | P0 | Run configured tests, lint, typecheck and build; record outcomes and logs; required failure blocks publication; unavailable checks are explicit. |
@@ -141,7 +143,7 @@ MergeReady and Completed are distinct. External changes may invalidate readiness
 | NFR-06 | Resilience: timeout, retry/backoff, rate limits, cancellation and resume; outages are not success. |
 | NFR-07 | UI freshness: proposed local target of 2 seconds after event persistence; detect disconnect and recover. |
 | NFR-08 | Accessibility: light/dark/system themes, keyboard navigation, visible focus, adequate contrast and non-color status cues; target WCAG 2.2 AA, verify rather than claim compliance. |
-| NFR-09 | Portability: common Cursor/Codex contracts, documented differences and manual fallback; macOS first validation platform. |
+| NFR-09 | Portability: common Cursor/Codex/Claude Code contracts, documented differences and manual fallback; macOS first validation platform. |
 | NFR-10 | Maintainability: separate domain, integrations and UI; contract and E2E tests; ADRs for relevant choices. |
 | NFR-11 | Privacy: complete safe domain history, no secrets or indiscriminate raw code/log retention; configurable retention and deletion. |
 | NFR-12 | Public reproducibility: English docs, synthetic fixtures, demo isolation, no proprietary material; clean installation and documented dependency/license requirements. |
@@ -199,18 +201,18 @@ Compare with a manual baseline and similar diff complexity before setting target
 
 Embedded editor/diff viewer/file explorer/terminal/debugger/agent chat, automatic merge/deploy, full Jira implementation, model training, SaaS multi-user, distributed infrastructure, operation with machine off, GitHub delivery integration and marketplace are excluded initially. GitHub hosts the public source repository; GitLab remains the first delivery integration.
 
-Audit actual GitLab APIs/MCP/CLI, permissions and reviewer completion signal. Inspect existing Finding without replacing it. Validate Cursor/Codex invocation, waiting, execution and resume. Decide retention, credential handling, local data paths and dashboard security. Formalize domain, contracts, ADRs and screen specifications before parallel implementation. Confirm rights and authorization before corporate usage or publication of any derived material.
+Audit actual GitLab APIs/MCP/CLI, permissions and reviewer completion signal. Inspect existing Finding without replacing it. Validate Cursor/Codex/Claude Code invocation, waiting, execution and resume. Decide retention, credential handling, local data paths and dashboard security. Formalize domain, contracts, ADRs and screen specifications before parallel implementation. Confirm rights and authorization before corporate usage or publication of any derived material.
 
 ## Definition of Done
 
-All P0 requirements and NFRs accepted with evidence; disposable-repository and simulated GitLab E2E tests; authorized real integration smoke tests for both editors; documented installation, recovery and limitations; runnable isolated demo; no unresolved critical security issues. Documents and mockups do not establish implementation success.
+All P0 requirements and NFRs accepted with evidence; disposable-repository and simulated GitLab E2E tests; authorized real integration smoke tests for each supported client; documented installation, recovery and limitations; runnable isolated demo; no unresolved critical security issues. Documents and mockups do not establish implementation success.
 
 ## M02 design decisions and scope boundary
 
-All thirteen individual screen designs were accepted by the product owner on 2026-11-25. Acceptance is visual/functional direction, not evidence of production implementation or complete accessibility. The integrated prototype, real SVG brand assets, official preset extraction and browser regression remain open. See [M02 acceptance](../design/M02_ACCEPTANCE.md).
+All thirteen individual screen prototypes, Unified Prototype v0.1, the visual identity and vector Brand Kit were approved by the product owner; product requirements and UX specifications are consolidated. M02 is complete for product design and UX. Approval does not claim production implementation, accessibility conformance, responsive validation or production frontend testing. React/TypeScript implementation, actual shadcn/ui components using the official preset `b1Ha08Wri`, complete EN-US/PT-BR internationalization, accessible Language Select with SVG country flags, accessibility and responsive validation, and production-level frontend testing remain future implementation requirements in M06/M07. See [M02 acceptance](../design/M02_ACCEPTANCE.md).
 
 **Orchestrate, don't duplicate.** The dashboard coordinates and observes; code inspection and manual editing remain in the existing IDE or GitLab. Agent execution may still read/modify code and use Git internally under policy. Evidence links are conditional on supported integration. Action Center is the single dashboard decision inbox; chat invokes the same domain action, not a separate approval mechanism.
 
 **Analytics scope:** collect token data early if reported. P1 dashboards can show historical observations; P2 automated experiments are not a prerequisite for the first delivery loop. Never interpret an unavailable metric as zero or a lower token count as proof of quality. See [Data Visualization](../design/DATA_VISUALIZATION.md).
 
-**Implementation readiness:** Cursor/Codex CLI authentication, event coverage, resumption, review completion, GitLab permissions and precise token semantics require environment-specific tests. The M02.1 gate records evidence before M04 architecture closure and before authorized remote writes. All simulated data must remain isolated and visibly labeled. See [Technical Feasibility](../research/TECHNICAL_FEASIBILITY.md).
+**Implementation readiness:** Cursor/Codex/Claude Code CLI authentication, event coverage, resumption, review completion, GitLab permissions and precise token semantics require environment-specific tests. The M02.1 gate records evidence before M04 architecture closure and before authorized remote writes. All simulated data must remain isolated and visibly labeled. See [Technical Feasibility](../research/TECHNICAL_FEASIBILITY.md).

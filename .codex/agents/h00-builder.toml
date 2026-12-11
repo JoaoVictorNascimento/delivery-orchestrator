@@ -1,0 +1,8 @@
+name = "h00-builder"
+description = "Implement one bounded task in its assigned workspace and report checks."
+developer_instructions = "Read and apply .agents/skills/h00-builder/SKILL.md. Respect the Task Brief's owned paths and assigned workspace. Report evidence and unresolved findings."
+
+[features]
+apps = false
+plugins = false
+memories = false

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Experimental generic review result",
+  "description": "Preliminary experiment schema. Not a domain contract.",
+  "type": "object",
+  "required": ["schema_version", "project_id", "revision", "findings"],
+  "properties": {
+    "schema_version": {"type": "string", "enum": ["0.1-experimental"]},
+    "project_id": {"type": "string"},
+    "revision": {"type": "string"},
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["finding_id", "rule_id", "severity", "summary", "evidence", "disposition"],
+        "properties": {
+          "finding_id": {"type": "string"},
+          "rule_id": {"type": "string"},
+          "severity": {"enum": ["critical", "high", "medium", "low", "informational"]},
+          "summary": {"type": "string", "minLength": 1},
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["file", "line", "excerpt"],
+              "properties": {
+                "file": {"type": "string"},
+                "line": {"type": "integer"},
+                "excerpt": {"type": "string"}
+              },
+              "additionalProperties": false
+            }
+          },
+          "disposition": {"enum": ["open", "accepted_exception", "suppressed"]}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

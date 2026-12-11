@@ -1,30 +1,69 @@
 # M02.1 — Technical Feasibility
 
-**Status:** Planned, no environment-specific PoC executed by this package. Documentation and prototype data are not evidence of installed capability. Run on authorized macOS environment, using synthetic/disposable repositories first and existing subscriptions where supported. No real remote mutation without permission.
+**Status:** M02.1 accepted with deferred risks; M03 authorized. This overview preserves Round 1–2 evidence and Round 3 updates and does not claim production readiness. See [formal acceptance](M02_1_ACCEPTANCE.md).
 
-| PoC | Procedure | Pass evidence / fallback |
-|---|---|---|
-| POC-01 Cursor CLI | Check installed version/help/auth; invoke harmless task using supported structured output, capture events | Redacted event sample and schema; otherwise manual executor |
-| POC-02 Codex CLI | Check version/help/auth; run harmless task with supported JSON events | Redacted JSONL and exit result; otherwise manual |
-| POC-03 Cursor hooks | Verify available hooks and scope on installed version; correlate registered session/tool events | Real hook events and correlation coverage; instrument own spans if unavailable |
-| POC-04 GitLab MR/discussions | Read authorized test MR, comments, SHA, approval and permissions | Redacted fields and scope; REST fallback if MCP lacks fields |
-| POC-05 CI | Read pipeline/jobs/logs for known SHA, check sanitized errors | Matching IDs/SHA/status; unknown state if restricted |
-| POC-06 Reviewer completion | Observe real completion indicator, verify association with latest SHA, test silence | Explicit current-SHA evidence; block or authorized confirmation under policy if absent |
-| POC-07 Token usage | Capture real counters from each authenticated executor; test cache semantics, cumulative vs incremental, retry/resume dedup | Reconcile sample totals and coverage; unavailable if not reported; no API purchase implied |
-| POC-08 Finding | Inspect existing skill and rules, invoke against disposable known findings, require structured evidence | Schema/skill version/results; do not replace missing skill silently |
-| POC-09 Resume | Interrupt and resume on same/different provider; verify state, no duplicate effects | Durable checkpoint and explicit continuation support; manual resume acceptable |
-| POC-10 Human decision | Simulate shared action through UI/chat, duplicate and stale snapshot, rejection and reapproval | One decision, revalidation, no stale publication |
-| POC-11 Local transport/recovery | Local MCP, REST/SSE disconnect, restart and replay, conflicting checkout | Recovered state, stale marker, deduplication and lock behavior |
-| POC-12 Safe credentials | Validate least-privilege auth, redaction, local secret references, export | No secrets in outputs; fail closed on unauthorized action |
+## Scope and safety boundary
 
-## Candidate commands (verify against installed version before execution)
+Round 1 remains valid for its date. Round 2 rechecked the CLIs, ran disposable provider tasks, and extended the local Git, approval, knowledge, communication, credential, and recovery experiments. No production module, UI prototype, brand asset, license, or user-authored design change was modified. No corporate project or merge request was selected. No remote write, push, or pipeline retry was performed.
 
-`agent --help`, `codex --help`, `git --version`, `glab --version` where installed. Candidate structured modes: `agent --print --output-format stream-json` and `codex exec --json`; arguments, supported auth and output schema require verification. Avoid executing unknown hooks or scripts from remote data. Do not use paid API credentials as a substitute without explicit approval. Record command version, environment, date, result, sanitized sample, observed limitations, reproduction steps and fallback. Never include real corporate payloads in public docs.
+The product-owner report of installed and authenticated tools was used as a lead and then checked again. Differences are called out in the [environment inventory](ENVIRONMENT_INVENTORY.md).
 
-## Integration choices to resolve
+## POC status summary
 
-CLI vs SDK/App Server, editor-session continuation, MCP scope, direct GitLab REST/CLI vs MCP, review completion evidence, structured Finding contract, secure storage (macOS Keychain candidate), event/telemetry normalization and retention. Proposed architecture: local TypeScript/Node, explicit state machine/policy engine, Git engine, adapters, SQLite, worker polling without AI, MCP and shared skill, Fastify REST/SSE, React dashboard. These are candidate decisions for M03/M04, not implementation claims.
+| POC | Subject | Round 1 | Round 2 | Evidence |
+|---|---|---|---|---|
+| POC-01 / 01B | Cursor execution | BLOCKED | PASS | [01B](poc-results/POC-01B-cursor-execution.md) |
+| POC-02 / 02B | Codex execution | PARTIAL | PASS; App Server/SDK runtime NOT_TESTED | [02B](poc-results/POC-02B-codex-execution.md) |
+| POC-03 / 03B | Agent telemetry | PARTIAL | PASS | [03B](poc-results/POC-03B-agent-telemetry.md) |
+| POC-04 / 04B | Token usage | PARTIAL | PARTIAL | [04B](poc-results/POC-04B-token-usage.md) |
+| POC-05 / 05B | GitLab reads | BLOCKED | PARTIAL; project data BLOCKED | [05B](poc-results/POC-05B-gitlab.md) |
+| POC-06 / 06B | Pipelines | BLOCKED | PARTIAL synthetic; real BLOCKED | [06B](poc-results/POC-06B-pipeline-monitoring.md) |
+| POC-07 / 07B | Reviewer completion | BLOCKED | PARTIAL fallback; real BLOCKED | [07B](poc-results/POC-07B-reviewer-completion.md) |
+| POC-08 / 08B | Session continuation | PARTIAL | PASS | [08B](poc-results/POC-08B-session-continuation.md) |
+| POC-09 / 09B | Review skill | PARTIAL schema | PARTIAL generic only | [09B](poc-results/POC-09B-review-skill.md) |
+| POC-09C | Delivery skills | Not in round 1 | PARTIAL | [09C](poc-results/POC-09C-delivery-skills.md) |
+| POC-10 / 10B | Git granularity and ownership | PARTIAL | PASS for ownership guards | [10B](poc-results/POC-10B-workspace-ownership.md) |
+| POC-11 / 11B | Snapshot and commit integrity | PARTIAL | PASS local | [11B](poc-results/POC-11B-approved-content.md) |
+| POC-12 / 12B | Knowledge isolation | PARTIAL | PASS synthetic | [12B](poc-results/POC-12B-knowledge-isolation.md) |
+| POC-13 | Local REST/SSE/MCP | NOT_TESTED | PASS local | [13](poc-results/POC-13-local-communication.md) |
+| POC-14 | Credential handling | NOT_TESTED | PASS dummy checks | [14](poc-results/POC-14-credentials.md) |
+| POC-15 | Checkpoint recovery | NOT_TESTED | PASS synthetic | [15](poc-results/POC-15-checkpoint-recovery.md) |
+| POC-16–29 | Personal GitLab.com lab and integrated lifecycle | — | — | PARTIAL overall; bounded individual results in [Round 3 summary](ROUND_3_SUMMARY.md) and POC reports |
 
-## Exit criteria
+Round 1 reports stay in `poc-results/` under their original names. Round 2 reports use the B or new identifiers above.
 
-Every critical capability has evidence or documented safe fallback; no assumed reviewer completion, token counts, session resumption or write permissions. Test cases cover interruption and stale approval. Update DATA_AVAILABILITY_MATRIX.md with evidence references and installed versions. Record ADRs before final contracts and real writes.
+## Execution plan
+
+See [POC execution plan](POC_EXECUTION_PLAN.md). Provider calls were serialized. Local checks ran in one suite after the scripts existed. No parallel agent execution is claimed. No recursive agent invocation was used.
+
+## Evidence-based findings
+
+- **Cursor:** The installed CLI runs non-interactively with `--print`, `--workspace`, and `--trust`, emits stream JSON, resumes, and can be cancelled. Subscription tier `Pro+` and login-based authentication were observed. Sandbox-enabled mode still allowed the requested workspace edit.
+- **Codex:** Standalone CLI `0.172.0` is logged in with ChatGPT. `exec --json` returns session, turn, item, and usage events. Read-only and workspace-write sandboxes were used. App Server and SDK were not executed.
+- **Usage:** Cached counters were always lower than input counters in this sample and were not added to input. Cursor field names differ from Codex. Session input was not summed because resumed context can overlap. Cost and quota were not reported.
+- **GitLab:** CLI reads of version and current user work. Observed scopes are `read_api`, `read_user`, and `read_repository`. Git operations are configured for SSH. MCP user read returned 403. No project was read.
+- **Reviewer and pipelines:** Real corporate signals were not observed. Synthetic classifiers and a human confirmation fallback were tested. Silence is not completion.
+- **Workflow:** Commit guards, Git-common-directory ownership, tree verification, local bare publication, checkpoints, and fake-remote reconciliation passed in disposable repositories.
+- **Skills and knowledge:** A generic review skill and project isolation checks passed locally. The corporate Finding skill was not copied or executed. Delivery skills were found outside the repository and were not modified.
+
+## Reproducible experiments
+
+Round 1 commands remain in [the experiment README](../../experiments/technical-feasibility/README.md). Round 2 local checks:
+
+```sh
+python3 experiments/technical-feasibility/round2/run_local_suite.py
+```
+
+Provider probes call the existing Cursor and Codex logins and consume subscription quota. They are separate from the local suite.
+
+## Blockers that remain
+
+1. An authorized corporate project id or path and an existing merge request are required before real MR, discussion, approval, pipeline, and reviewer fields can be observed.
+2. Cache-inclusion semantics are still not defined by the Codex documentation used in this round.
+3. The original Finding skill was not executed.
+4. GitLab write recovery was only simulated.
+5. Cursor sandbox behavior outside the selected workspace was not proven.
+
+## Exit criteria status
+
+Round 1 and Round 2 classifications remain historical and scoped to their experiments. M02.1 has since been accepted with deferred risks and M03 authorized by the product owner. See [M02.1 acceptance](M02_1_ACCEPTANCE.md); M03 acceptance remains pending.

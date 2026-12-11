@@ -2,7 +2,7 @@
 
 An open-source, local-first engineering control center for AI-powered software delivery.
 
-> **Project status: design and discovery.** The capabilities described below are planned, not implemented. Installation instructions and a runnable demo will be published when available.
+> **Project status: early implementation.** Only the [synthetic CLI demo](#try-the-synthetic-demo) runs today. The other capabilities described below are planned, not implemented.
 
 ## Why this project exists
 
@@ -10,7 +10,7 @@ AI coding agents can implement features, but developers still coordinate reviews
 
 ## Planned experience
 
-Start a delivery from Cursor or Codex, follow its progress in a local dashboard, and intervene when a decision or functional validation is required. The workflow stops at a merge-ready GitLab merge request; it never merges automatically.
+Start a delivery from Cursor, Codex or Claude Code, follow its progress in a local dashboard, and intervene when a decision or functional validation is required. The workflow stops at a merge-ready GitLab merge request; it never merges automatically.
 
 ```mermaid
 flowchart TD
@@ -31,6 +31,17 @@ flowchart TD
  G -->|Yes| L[Merge ready]
  L --> M[Validated learning and report]
 ```
+
+## Try the synthetic demo
+
+Requires Node 22 or later and pnpm. All data is simulated: no repository, GitLab, AI provider or credential is used, and nothing is persisted yet.
+
+```bash
+pnpm install
+pnpm run demo
+```
+
+You choose the target branch and approve or reject the correction. For an unattended run, use `node dist/cli/main.js demo --scenario feedback|rejection|silent-reviewer` after `pnpm run build`. Run all checks with `pnpm run check`.
 
 ## Planned capabilities
 

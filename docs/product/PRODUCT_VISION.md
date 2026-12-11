@@ -1,6 +1,6 @@
 # Product Vision
 
-**Version:** 0.3 | **Date:** 2026-11-25 | **Status:** Approved product direction; implementation pending
+**Version:** 0.4 | **Date:** 2026-12-11 | **Status:** Approved product direction; implementation pending
 
 ## Vision and mission
 
@@ -8,7 +8,7 @@ Make software delivery an intelligent, observable and supervised process in whic
 
 ## Problem and audience
 
-Coding agents automate individual tasks while developers still coordinate reviews, commits, publication, comments, CI and corrections. Fragmentation creates context switching and repeated mistakes. The initial audience is individual developers using Cursor or Codex with GitLab; engineering teams are a potential future audience, not a multi-user commitment.
+Coding agents automate individual tasks while developers still coordinate reviews, commits, publication, comments, CI and corrections. Fragmentation creates context switching and repeated mistakes. The initial audience is individual developers using Cursor, Codex or Claude Code with GitLab; engineering teams are a potential future audience, not a multi-user commitment.
 
 **Job to be done:** After implementing a change, delegate its preparation and follow-up until it is ready to merge, intervening only when necessary.
 
@@ -24,7 +24,7 @@ Coding agents automate individual tasks while developers still coordinate review
 6. Multiple projects and deliveries.
 7. Central human action inbox.
 8. Project-isolated learning.
-9. Cursor and Codex compatibility.
+9. Cursor, Codex and Claude Code compatibility.
 10. No automatic merge.
 11. No mandatory additional paid services.
 12. Recovery of interrupted deliveries.

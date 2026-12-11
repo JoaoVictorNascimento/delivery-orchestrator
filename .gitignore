@@ -11,6 +11,7 @@ coverage/
 *.pem
 *.key
 # Local runtime data (never commit real project data)
+.harness/
 .delivery/
 .delivery-orchestrator/
 .local/
@@ -25,3 +26,6 @@ logs/
 # OS and editor local state
 .DS_Store
 .idea/
+# Python experiment bytecode
+__pycache__/
+*.py[cod]
