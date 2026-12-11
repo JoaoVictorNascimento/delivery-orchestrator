@@ -19,9 +19,12 @@ export interface Evidence {
     readonly revision: string;
     readonly findings: readonly Finding[];
   };
-  readonly jobs: readonly CiJob[];
-  readonly approvals: { readonly required: number | null; readonly given: number };
-  readonly discussions: readonly { readonly id: string; readonly resolvable: boolean; readonly resolved: boolean }[];
+  /** null: no pipeline could be read. */
+  readonly pipeline: { readonly revision: string; readonly jobs: readonly CiJob[] } | null;
+  /** null counts mean unknown. */
+  readonly approvals: { readonly revision: string; readonly required: number | null; readonly given: number | null };
+  /** null: the list is unavailable or incomplete. */
+  readonly discussions: readonly { readonly id: string; readonly resolvable: boolean; readonly resolved: boolean }[] | null;
 }
 
 export interface Readiness {
@@ -61,8 +64,10 @@ export function evaluateReadiness(
     actionable.push(...review.findings);
   }
 
-  if (evidence.jobs.length === 0) unknown.push('no pipeline evidence');
-  for (const job of evidence.jobs) {
+  const { pipeline } = evidence;
+  const jobs = pipeline?.revision === current.revision ? pipeline.jobs : [];
+  if (jobs.length === 0) unknown.push('no pipeline evidence for the current revision');
+  for (const job of jobs) {
     if (job.status === 'success') continue;
     if (job.requiredness === 'optional') warnings.push(`optional job ${job.name}: ${job.status}`);
     else if (job.requiredness === 'unknown') unknown.push(`requiredness of job ${job.name} is unknown`);
@@ -73,11 +78,13 @@ export function evaluateReadiness(
     }
   }
 
-  const { required, given } = evidence.approvals;
-  if (required === null) unknown.push('required approvals are unknown');
+  const { revision, required, given } = evidence.approvals;
+  if (revision !== current.revision) unknown.push('approvals apply to another revision');
+  else if (required === null || given === null) unknown.push('approvals are unknown');
   else if (given < required) failed.push(`approvals ${given} of ${required}`);
 
-  const open = evidence.discussions.filter((d) => d.resolvable && !d.resolved).length;
+  if (evidence.discussions === null) unknown.push('discussions are unavailable or incomplete');
+  const open = (evidence.discussions ?? []).filter((d) => d.resolvable && !d.resolved).length;
   if (open > 0) failed.push(`${open} unresolved discussion(s)`);
 
   const blockers = [...failed, ...unknown];

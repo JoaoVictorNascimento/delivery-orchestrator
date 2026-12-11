@@ -30,7 +30,7 @@ Approved on 2026-12-11; see the [acceleration plan](ACCELERATION_PLAN.md). Slice
 
 | Slice | Result | Status |
 |---|---|---|
-| S1 | Synthetic delivery from the CLI, with CI | In progress |
+| S1 | Synthetic delivery from the CLI, with CI | Implemented on `feat/s1-walking-skeleton`; awaiting owner review and merge |
 | S2 | Kill and resume without duplicated effects | Not authorized |
 | S3 | Control center (three screens) | Not authorized |
 | S4 | Real local Git, after the safety gate | Not authorized |

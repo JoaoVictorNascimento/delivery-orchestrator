@@ -19,7 +19,7 @@ Replace "design everything, then build" with slices that each end in something r
 | Slice | Runnable result | Acceptance scenarios | Decided inside the slice | Size |
 |---|---|---|---|---|
 | S1 Walking skeleton | CLI runs a synthetic delivery with fake Git, GitLab and agent adapters: target choice, approval, rejection, merge-ready. CI on GitHub Actions. | AC-03, AC-04, AC-06, AC-17 (CLI) | Package layout | M |
-| S2 Durability | Kill and resume; no duplicated effects | AC-07, AC-08, AC-09 (fakes) | SQLite and transactions (M04.3, M04.4) | M |
+| S2 Durability | Kill and resume; no duplicated effects; reconcile and unblock a Blocked delivery | AC-07, AC-08, AC-09 (fakes) | SQLite and transactions (M04.3, M04.4) | M |
 | S3 Control center | Overview, Delivery Details, Action Center on live local state | AC-11, AC-16 | Local HTTP exposure, event delivery (part of M04.2, M04.5) | L |
 | S4 Real local Git | Inspect, validate and commit in disposable repositories | AC-01 (local part), AC-10 | **Safety gate** (below) | M |
 | S5 GitLab lab | Push, create or recover MR, monitor CI and discussions | AC-05, AC-07, AC-14, AC-15 | Credential handling | L |

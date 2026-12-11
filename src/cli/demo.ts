@@ -45,7 +45,7 @@ export async function runDemo(scenario: Scenario, decider: Decider, print: (line
         continue;
       }
       await delivery.selectTarget(pendingRequest.id, branch);
-    } else if (state === 'AwaitingHuman' && pendingRequest) {
+    } else if (state === 'AwaitingHuman' && pendingRequest?.kind === 'validate-correction') {
       attempts += 1;
       const decision = await decider.validation(attempts);
       if (decision.approve) await delivery.approve(pendingRequest.id);

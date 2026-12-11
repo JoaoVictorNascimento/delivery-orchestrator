@@ -135,7 +135,7 @@ describe('delivery', () => {
     expect(delivery.view().state).toBe('Monitoring');
   });
 
-  it('stops for reassessment after the correction cycle limit', async () => {
+  it('asks for human reassessment at the correction cycle limit', async () => {
     const { delivery, gitlab } = await published();
     gitlab.scripts = [reviewFinding];
     for (let cycle = 0; cycle < MAX_CORRECTION_CYCLES; cycle += 1) {
@@ -143,7 +143,73 @@ describe('delivery', () => {
       await delivery.approve(requestId(delivery));
     }
     await delivery.observe();
+    expect(delivery.view().pendingRequest?.kind).toBe('allow-more-corrections');
+    await delivery.allowMoreCorrections(requestId(delivery));
+    await delivery.observe();
+    expect(delivery.view().pendingRequest?.kind).toBe('validate-correction');
+  });
+
+  it('never pushes a commit built on an unapproved base', async () => {
+    const { delivery, repository } = await awaitingCorrectionApproval();
+    const commit = repository.commit.bind(repository);
+    repository.commit = async () => {
+      repository.head = 'foreign-commit';
+      return commit();
+    };
+    await delivery.approve(requestId(delivery));
+    expect(repository.pushed).toHaveLength(1);
+    expect(delivery.view().state).toBe('Blocked');
+  });
+
+  it('never pushes when checks validated other content', async () => {
+    const { delivery, repository } = await awaitingCorrectionApproval();
+    repository.runChecks = async () => ({ contentId: 'something-else', passed: true });
+    repository.content += '\nlater edit';
+    await delivery.approve(requestId(delivery));
+    expect(repository.pushed).toHaveLength(1);
+    expect(delivery.view().state).toBe('Blocked');
+  });
+
+  it('never publishes from another branch', async () => {
+    const { delivery, repository } = setup();
+    await delivery.start();
+    repository.branch = 'main';
+    await delivery.selectTarget(requestId(delivery), 'develop');
+    expect(repository.pushed).toEqual([]);
+    expect(delivery.view().state).toBe('Blocked');
+  });
+
+  it('blocks when the merge request does not match what was published', async () => {
+    const { delivery, gitlab } = setup();
+    const create = gitlab.createOrGetMergeRequest.bind(gitlab);
+    gitlab.createOrGetMergeRequest = async (request) => ({ ...(await create(request)), headRevision: 'old' });
+    await delivery.start();
+    await delivery.selectTarget(requestId(delivery), 'main');
+    expect(delivery.view().state).toBe('Blocked');
+  });
+
+  it.each(['Monitoring', 'MergeReady'])('pauses, recoverably, when a read fails in %s', async (from) => {
+    const { delivery, gitlab } = await published();
+    if (from === 'MergeReady') await delivery.observe();
+    const read = gitlab.getEvidence.bind(gitlab);
+    gitlab.getEvidence = async () => {
+      throw new Error('ETIMEDOUT');
+    };
+    await delivery.observe();
     expect(delivery.view().state).toBe('Paused');
+    gitlab.getEvidence = read;
+    await delivery.resume();
+    await delivery.observe();
+    expect(delivery.view().state).toBe('MergeReady');
+  });
+
+  it('does not start a correction from complete()', async () => {
+    const { delivery, gitlab, agent } = await published();
+    await delivery.observe();
+    gitlab.scripts = [reviewFinding];
+    await delivery.complete();
+    expect(delivery.view().state).toBe('Monitoring');
+    expect(agent.fixes).toEqual([]);
   });
 
   it('blocks before publication when required checks fail', async () => {

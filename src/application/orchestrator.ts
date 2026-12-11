@@ -9,7 +9,8 @@ export const MAX_CORRECTION_CYCLES = 5;
 
 export type ActionRequest =
   | { readonly id: string; readonly kind: 'select-target'; readonly options: readonly string[] }
-  | { readonly id: string; readonly kind: 'validate-correction'; readonly binding: ApprovalBinding };
+  | { readonly id: string; readonly kind: 'validate-correction'; readonly binding: ApprovalBinding }
+  | { readonly id: string; readonly kind: 'allow-more-corrections'; readonly cycle: number };
 
 export interface DeliveryEvent {
   readonly at: number;
@@ -34,6 +35,8 @@ export interface DeliveryView {
 export class Delivery {
   #state: DeliveryState = 'Created';
   #cycle = 0;
+  #cycleLimit = MAX_CORRECTION_CYCLES;
+  #sourceBranch: string | undefined;
   #requests = 0;
   #target: string | undefined;
   #initialContentId: string | undefined;
@@ -74,7 +77,9 @@ export class Delivery {
   start(): Promise<void> {
     return this.#run(async () => {
       this.#require('Created');
-      this.#initialContentId = (await this.ports.repository.inspect()).contentId;
+      const initial = await this.ports.repository.inspect();
+      this.#initialContentId = initial.contentId;
+      this.#sourceBranch = initial.branch;
       this.#move('Active', 'DeliveryStarted');
       const findings = await this.ports.agent.review();
       if (findings.length > 0) {
@@ -115,7 +120,19 @@ export class Delivery {
       this.#pending = undefined;
       this.#move('Active', 'FunctionalApprovalRejected', feedback);
       await this.ports.agent.fix(this.#findings, feedback);
-      if (await this.#validate()) await this.#requestValidation();
+      await this.#validateAndRequestApproval();
+    });
+  }
+
+  /** Records the human reassessment after the cycle limit. Cancel is the other choice. */
+  allowMoreCorrections(requestId: string): Promise<void> {
+    return this.#run(async () => {
+      this.#requirePending(requestId, 'allow-more-corrections');
+      this.#pending = undefined;
+      this.#cycleLimit += MAX_CORRECTION_CYCLES;
+      this.#monitoringSince = this.ports.now();
+      this.#move('Active', 'CorrectionLimitExtended', String(this.#cycleLimit));
+      this.#move('Monitoring', 'MonitoringResumed');
     });
   }
 
@@ -133,12 +150,15 @@ export class Delivery {
     });
   }
 
-  /** Re-reads evidence first: readiness is reversible (INV-20, INV-21). */
+  /**
+   * Re-reads evidence first: readiness is reversible (INV-20, INV-21). It never
+   * starts a correction; that is left to the next observe().
+   */
   complete(): Promise<void> {
     return this.#run(async () => {
       this.#require('MergeReady');
-      await this.#observe();
-      if (this.view().state === 'MergeReady') this.#move('Completed', 'DeliveryCompleted', 'not merged');
+      const readiness = await this.#refresh();
+      if (readiness?.result === 'ready') this.#move('Completed', 'DeliveryCompleted', 'not merged');
     });
   }
 
@@ -157,19 +177,8 @@ export class Delivery {
     if (this.#state !== 'Monitoring' && this.#state !== 'MergeReady') {
       throw new DeliveryError(`cannot observe a ${this.#state} delivery`);
     }
-    const mergeRequest = this.#mergeRequest!;
-    const evidence = await this.ports.gitlab.getEvidence(mergeRequest);
-    const readiness = evaluateReadiness(evidence, { revision: this.#publishedRevision!, target: this.#target! });
-    this.#readiness = readiness;
-
-    if (readiness.result === 'ready') {
-      if (this.#state === 'Monitoring') this.#move('MergeReady', 'DeliveryMarkedMergeReady', this.#publishedRevision!);
-      return;
-    }
-    if (this.#state === 'MergeReady') {
-      this.#monitoringSince = this.ports.now();
-      this.#move('Monitoring', 'MergeReadinessInvalidated', readiness.blockers.join('; '));
-    }
+    const readiness = await this.#refresh();
+    if (readiness === undefined || readiness.result === 'ready') return;
     if (readiness.actionable.length > 0) {
       await this.#correct(readiness.actionable);
     } else if (this.ports.now() - this.#monitoringSince >= REVIEW_WINDOW_MS) {
@@ -177,16 +186,44 @@ export class Delivery {
     }
   }
 
+  /** Reads and evaluates evidence. A failed read pauses; it changed nothing remotely. */
+  async #refresh(): Promise<Readiness | undefined> {
+    let evidence;
+    try {
+      evidence = await this.ports.gitlab.getEvidence(this.#mergeRequest!);
+    } catch (error) {
+      this.#readiness = undefined;
+      this.#leaveMergeReady('evidence unavailable');
+      this.#pause(`evidence unavailable: ${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
+    }
+    const readiness = evaluateReadiness(evidence, { revision: this.#publishedRevision!, target: this.#target! });
+    this.#readiness = readiness;
+
+    if (readiness.result !== 'ready') this.#leaveMergeReady(readiness.blockers.join('; '));
+    else if (this.#state === 'Monitoring') {
+      this.#move('MergeReady', 'DeliveryMarkedMergeReady', this.#publishedRevision!);
+    }
+    return readiness;
+  }
+
+  #leaveMergeReady(reason: string): void {
+    if (this.#state !== 'MergeReady') return;
+    this.#monitoringSince = this.ports.now();
+    this.#move('Monitoring', 'MergeReadinessInvalidated', reason);
+  }
+
   async #correct(findings: readonly Finding[]): Promise<void> {
-    if (this.#cycle >= MAX_CORRECTION_CYCLES) {
-      this.#pause('correction cycle limit reached; human reassessment required');
+    if (this.#cycle >= this.#cycleLimit) {
+      this.#move('Active', 'CorrectionLimitReached', String(this.#cycle));
+      this.#ask({ id: this.#nextRequestId(), kind: 'allow-more-corrections', cycle: this.#cycle });
       return;
     }
     this.#cycle += 1;
     this.#findings = findings;
     this.#move('Active', 'CorrectionStarted', findings.map((f) => f.summary).join('; '));
     await this.ports.agent.fix(findings);
-    if (await this.#validate()) await this.#requestValidation();
+    await this.#validateAndRequestApproval();
   }
 
   /** Content the developer did not bring needs functional approval (INV-41). */
@@ -207,33 +244,47 @@ export class Delivery {
   }
 
   /** Required checks must pass on the exact content to be published (FR-05). */
-  async #validate(): Promise<boolean> {
+  async #validate(): Promise<Snapshot | undefined> {
+    const snapshot = await this.ports.repository.inspect();
     const checks = await this.ports.repository.runChecks();
     if (!checks.passed) {
       this.#block('required checks failed');
-      return false;
+      return undefined;
     }
-    this.#validatedContentId = checks.contentId;
-    return true;
+    if (checks.contentId !== snapshot.contentId) {
+      this.#block('checks ran against different content');
+      return undefined;
+    }
+    this.#validatedContentId = snapshot.contentId;
+    return snapshot;
   }
 
-  async #requestValidation(): Promise<void> {
-    const snapshot = await this.ports.repository.inspect();
-    this.#ask({ id: this.#nextRequestId(), kind: 'validate-correction', binding: this.#binding(snapshot) });
+  #requestApproval(validated: Snapshot): void {
+    this.#ask({ id: this.#nextRequestId(), kind: 'validate-correction', binding: this.#binding(validated) });
+  }
+
+  async #validateAndRequestApproval(): Promise<void> {
+    const validated = await this.#validate();
+    if (validated) this.#requestApproval(validated);
   }
 
   async #publishOrRequestValidation(): Promise<void> {
-    const snapshot = await this.ports.repository.inspect();
+    let snapshot: Snapshot | undefined = await this.ports.repository.inspect();
+    if (snapshot.contentId !== this.#validatedContentId) snapshot = await this.#validate();
+    if (!snapshot) return;
+    if (snapshot.branch !== this.#sourceBranch) {
+      this.#block(`working branch changed from ${this.#sourceBranch} to ${snapshot.branch}`);
+      return;
+    }
+
     const needsApproval = this.#needsApproval(snapshot);
     const approved = this.#approval !== undefined && sameBinding(this.#approval, this.#binding(snapshot));
-
     if (this.#approval !== undefined && !approved) {
       this.#approval = undefined;
       this.#record('ApprovalInvalidated', 'content or context changed after approval');
     }
-    if (snapshot.contentId !== this.#validatedContentId && !(await this.#validate())) return;
     if (needsApproval && !approved) {
-      await this.#requestValidation();
+      this.#requestApproval(snapshot);
       return;
     }
     await this.#publish(snapshot);
@@ -243,13 +294,28 @@ export class Delivery {
     const commit = await this.ports.repository.commit();
     this.#approval = undefined;
     // Verify the commit itself, not the earlier working tree (INV-08, INV-09).
-    if (commit.contentId !== authorized.contentId) {
-      this.#block('committed content differs from the authorized content; nothing was pushed');
+    if (
+      commit.contentId !== authorized.contentId ||
+      commit.parent !== authorized.baseRevision ||
+      commit.branch !== authorized.branch
+    ) {
+      this.#block('commit differs from the authorized content, base or branch; nothing was pushed');
       return;
     }
-    await this.ports.repository.push(commit.revision);
+    const sourceBranch = authorized.branch;
+    const target = this.#target!;
+    await this.ports.repository.push({ revision: commit.revision, sourceBranch });
     this.#publishedRevision = commit.revision;
-    this.#mergeRequest = await this.ports.gitlab.createOrGetMergeRequest(this.#target!);
+    const mergeRequest = await this.ports.gitlab.createOrGetMergeRequest({ sourceBranch, target });
+    this.#mergeRequest = mergeRequest;
+    if (
+      mergeRequest.sourceBranch !== sourceBranch ||
+      mergeRequest.target !== target ||
+      mergeRequest.headRevision !== commit.revision
+    ) {
+      this.#block('merge request does not match the published branch, target and revision');
+      return;
+    }
     this.#monitoringSince = this.ports.now();
     this.#readiness = undefined;
     this.#move('Monitoring', 'PublicationConfirmed', commit.revision);

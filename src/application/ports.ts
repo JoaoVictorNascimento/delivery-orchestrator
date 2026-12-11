@@ -4,15 +4,16 @@ import type { Evidence, Finding } from '../domain/readiness.js';
 export interface Snapshot {
   readonly contentId: string;
   readonly baseRevision: string;
+  readonly branch: string;
 }
 
 export interface RepositoryPort {
   inspect(): Promise<Snapshot>;
   runChecks(): Promise<{ contentId: string; passed: boolean }>;
-  /** Commits the working content and reports what was actually committed. */
-  commit(): Promise<{ revision: string; contentId: string }>;
+  /** Commits the working content and reports what was actually committed, and where. */
+  commit(): Promise<{ revision: string; parent: string; contentId: string; branch: string }>;
   /** Normal push only. There is deliberately no force or merge operation. */
-  push(revision: string): Promise<void>;
+  push(request: { revision: string; sourceBranch: string }): Promise<void>;
 }
 
 export interface AgentPort {
@@ -23,11 +24,14 @@ export interface AgentPort {
 export interface MergeRequest {
   readonly iid: number;
   readonly url: string;
+  readonly sourceBranch: string;
+  readonly target: string;
+  readonly headRevision: string;
 }
 
 export interface GitLabPort {
   listBranches(): Promise<readonly string[]>;
-  createOrGetMergeRequest(target: string): Promise<MergeRequest>;
+  createOrGetMergeRequest(request: { sourceBranch: string; target: string }): Promise<MergeRequest>;
   getEvidence(mergeRequest: MergeRequest): Promise<Evidence>;
 }
 
