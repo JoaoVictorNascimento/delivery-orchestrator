@@ -2,7 +2,7 @@
 
 An open-source, local-first engineering control center for AI-powered software delivery.
 
-> **Project status: design and discovery.** The capabilities described below are planned, not implemented. Installation instructions and a runnable demo will be published when available.
+> **Project status: early implementation.** Only the [synthetic CLI demo](#try-the-synthetic-demo) runs today. The other capabilities described below are planned, not implemented.
 
 ## Why this project exists
 
