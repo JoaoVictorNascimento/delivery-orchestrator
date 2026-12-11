@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFakeWorld, MemoryStore, passing, reviewFinding } from '../src/adapters/fake/fakes.js';
 import { SqliteStore } from '../src/adapters/sqlite/store.js';
-import { Delivery } from '../src/application/orchestrator.js';
+import { Delivery, listDeliveries } from '../src/application/orchestrator.js';
 import type { DeliveryStore } from '../src/application/ports.js';
 import { DeliveryError } from '../src/domain/delivery.js';
 
@@ -16,6 +16,9 @@ class MortalStore implements DeliveryStore {
   constructor(readonly inner: DeliveryStore = new MemoryStore()) {}
   load(id: string) {
     return this.inner.load(id);
+  }
+  list() {
+    return this.inner.list();
   }
   save(id: string, version: number, record: unknown) {
     if (this.dead) throw new Error('process is gone');
@@ -227,7 +230,7 @@ describe('reconciling a blocked delivery', () => {
     const commit = world.repository.commit.bind(world.repository);
     world.repository.commit = async () => {
       world.repository.content += '\nrace';
-      return commit();
+      return commit(); // ignores the authorization, as a faulty adapter would
     };
     await delivery.approve(requestId(delivery));
     world.repository.commit = commit;
@@ -309,6 +312,32 @@ describe('review findings', () => {
   });
 });
 
+describe('shared contracts for S3 and S4', () => {
+  it('commits nothing when the working copy changes right before the commit', async () => {
+    const world = setup();
+    const delivery = await awaitingCorrectionApproval(world);
+    const commit = world.repository.commit.bind(world.repository);
+    world.repository.commit = async (authorized) => {
+      world.repository.content += '\nrace';
+      return commit(authorized);
+    };
+    await delivery.approve(requestId(delivery));
+    expect(delivery.view().state).toBe('Blocked');
+    expect(effects(world)).toMatchObject({ commits: 1, pushes: 1 });
+
+    world.repository.commit = commit;
+    await delivery.reconcile();
+    expect(delivery.view().pendingRequest?.kind).toBe('validate-correction');
+  });
+
+  it('lists stored deliveries as the views their commands produce', async () => {
+    const world = setup();
+    const delivery = await toTargetChoice(world);
+    expect(listDeliveries(world.store)).toEqual([delivery.view()]);
+    expect(delivery.view().version).toBeGreaterThan(0);
+  });
+});
+
 describe('AC-09: duplicate and out-of-order evidence', () => {
   it('corrects once however often the old evidence is delivered', async () => {
     const world = setup();
@@ -343,6 +372,7 @@ describe('SQLite store', () => {
     const second = new SqliteStore(path);
     const reopened = new Delivery('D-1', 'P-1', { ...world.ports, store: second });
     expect(reopened.view()).toEqual(delivery.view());
+    expect(listDeliveries(second)).toEqual([delivery.view()]);
     second.close();
   });
 

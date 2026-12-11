@@ -14,7 +14,7 @@ ADR-001 to ADR-008 were **ACCEPTED** by the product owner on 2026-12-11, with th
 | [ADR-006](ADR-006-fastify-http-adapter.md) | Fastify as a Thin HTTP Adapter Candidate | ACCEPTED | API/IPC not selected |
 | [ADR-007](ADR-007-provider-adapter-strategy.md) | Explicit Capability-Aware Provider Adapters, Not a Plugin Marketplace | ACCEPTED | M04.5/M05 contracts |
 | [ADR-008](ADR-008-communication-principles.md) | Synchronous Use Cases by Default, Selective Fact Notifications | ACCEPTED | durable transaction/event semantics M04.3/4 |
-| [ADR-009](ADR-009-sqlite-delivery-store.md) | Delivery Records in SQLite with Reconciling Steps | PROPOSED (S2) | accepted by merging S2 |
+| [ADR-009](ADR-009-sqlite-delivery-store.md) | Delivery Records in SQLite with Reconciling Steps | ACCEPTED | accepted by merging S2 |
 
 ## ADR dependency map
 

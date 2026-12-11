@@ -1,6 +1,6 @@
 # ADR-009: Delivery Records in SQLite with Reconciling Steps
 
-- Status: **Proposed** in slice S2; merging the slice accepts it
+- Status: **Accepted** on 2026-12-11 by merging slice S2
 - Date: 2026-12-11
 
 ## Context
@@ -25,6 +25,6 @@ Deliveries must survive restarts and lost responses without repeating commits, p
 - No new dependency. Requires Node 22.13 or later, where `node:sqlite` is still marked experimental; it stays behind the `DeliveryStore` port.
 - The record has a schema version and unknown versions are refused. There is no migration yet.
 - Queries across deliveries and an event cursor for the dashboard (S3) will need columns or tables.
-- Before real adapters: `commit` should take the authorized content and base and fail without effect on a mismatch (S4), and agent runs need an identity so that a run still in flight can be found (S6). Today both are only checked afterwards.
+- Before real adapters: the real `commit` must honor its contract of changing nothing on a mismatch (S4), and agent runs need an identity so that a run still in flight can be found (S6).
 - Orphaned agent child processes that keep writing are not covered; this belongs to the S6 safety work.
 - Retention, backup and deletion remain open (M04.6).

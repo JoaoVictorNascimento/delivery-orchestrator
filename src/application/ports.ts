@@ -19,8 +19,12 @@ export interface Commit {
 export interface RepositoryPort {
   inspect(): Promise<Snapshot>;
   runChecks(): Promise<{ contentId: string; passed: boolean }>;
-  /** Commits the working content and reports what was actually committed, and where. */
-  commit(): Promise<Commit>;
+  /**
+   * Commits only if the working content, HEAD and branch are still the authorized
+   * ones; otherwise returns undefined and changes nothing. Reports what was
+   * actually committed, which the caller verifies again.
+   */
+  commit(authorized: Snapshot): Promise<Commit | undefined>;
   /** The commit at HEAD, used to tell whether an interrupted commit happened. */
   head(): Promise<Commit | undefined>;
   remoteHead(branch: string): Promise<string | undefined>;
@@ -56,6 +60,8 @@ export interface GitLabPort {
 export interface DeliveryStore {
   load(id: string): { version: number; record: unknown } | undefined;
   save(id: string, expectedVersion: number, record: unknown): number;
+  /** Every stored delivery, for read-only views. A higher version means it changed. */
+  list(): readonly { id: string; version: number; record: unknown }[];
 }
 
 export interface Ports {

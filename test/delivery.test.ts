@@ -98,9 +98,9 @@ describe('delivery', () => {
   it('AC-04: content changed during commit is never pushed', async () => {
     const { delivery, repository } = await awaitingCorrectionApproval();
     const commit = repository.commit.bind(repository);
-    repository.commit = async () => {
+    repository.commit = async (authorized) => {
       repository.content += '\nrace';
-      return commit();
+      return commit(authorized);
     };
     await delivery.approve(requestId(delivery));
     expect(repository.pushed).toHaveLength(1);
@@ -152,9 +152,9 @@ describe('delivery', () => {
   it('never pushes a commit built on an unapproved base', async () => {
     const { delivery, repository } = await awaitingCorrectionApproval();
     const commit = repository.commit.bind(repository);
-    repository.commit = async () => {
+    repository.commit = async (authorized) => {
       repository.revision = 'foreign-commit';
-      return commit();
+      return commit(authorized);
     };
     await delivery.approve(requestId(delivery));
     expect(repository.pushed).toHaveLength(1);
