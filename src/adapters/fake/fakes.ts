@@ -15,6 +15,7 @@ import type { Evidence, Finding } from '../../domain/readiness.js';
 const hash = (value: string): string => createHash('sha256').update(value).digest('hex').slice(0, 12);
 
 export class FakeRepository implements RepositoryPort {
+  readonly id: string = 'synthetic-repository';
   content = 'developer change';
   revision = hash('base');
   branch = 'feature/synthetic';
