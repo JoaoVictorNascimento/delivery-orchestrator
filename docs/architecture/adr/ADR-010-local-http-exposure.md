@@ -21,13 +21,12 @@ The control center needs to read delivery state live and to record human decisio
 ## Alternatives
 
 - Session cookie: works with `EventSource`, but then CSRF protection rests entirely on `Origin` checks.
-- Token regenerated at each start: safer if leaked, but an open tab could not reconnect after a restart.
 - Event log with a cursor, or WebSocket: more machinery than the current data volume needs.
 - Polling: simpler, but slower to show changes and to notice disconnection.
 
 ## Consequences
 
 - Reconnecting needs no replay logic. Snapshots grow with history; add a cursor and pagination when that matters.
-- Protects against other web pages and other users. It does **not** protect against processes of the same user, which can read the token file or the database. Before agent processes run (S6), they must be unable to approve their own corrections.
+- Protects against other web pages and other users. It does **not** protect against processes of the same user, which can read the token file or the database. S6 changed the token so that an agent child finds no file with it: see the amendment below.
 - Plain HTTP: traffic stays on the loopback interface.
-- The token does not expire; delete `access-token` and restart to replace it.
+- Amended by S6: the token is generated at each start, held in memory and printed once in the link; it is not stored in the data directory (a stale `access-token` file is deleted at start). An open tab cannot reconnect after a restart and shows the unauthorized state until the new link is opened. The token is not in the environment or arguments of any child the orchestrator starts. Residual risk: [S6 threat model](../../security/S6_THREAT_MODEL.md).
