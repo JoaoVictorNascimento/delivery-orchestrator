@@ -1,4 +1,4 @@
-/** Outbound ports (ADR-002). Git, GitLab and agents are still fakes only. */
+/** Outbound ports (ADR-002). Git has a real local adapter; GitLab and agents are still fakes. */
 import type { Evidence, Finding } from '../domain/readiness.js';
 
 export interface Snapshot {
@@ -17,6 +17,8 @@ export interface Commit {
 }
 
 export interface RepositoryPort {
+  /** Identity of the one repository this port acts on (INV-01). */
+  readonly id: string;
   inspect(): Promise<Snapshot>;
   runChecks(): Promise<{ contentId: string; passed: boolean }>;
   /**

@@ -1,6 +1,7 @@
 /** What a functional approval is bound to (INV-07). */
 export interface ApprovalBinding {
   readonly projectId: string;
+  readonly repositoryId: string;
   readonly deliveryId: string;
   readonly cycle: number;
   readonly action: 'publish-correction';
@@ -16,6 +17,7 @@ export interface Approval extends ApprovalBinding {
 
 const BOUND_FIELDS = [
   'projectId',
+  'repositoryId',
   'deliveryId',
   'cycle',
   'action',
