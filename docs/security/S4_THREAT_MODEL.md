@@ -1,6 +1,6 @@
 # S4 Threat Model: Real Local Git
 
-Safety gate of the [acceleration plan](../ACCELERATION_PLAN.md) for the Git CLI adapter (`src/adapters/git/`). Design choice: [ADR-011](../architecture/adr/ADR-011-git-cli-adapter.md). Network remotes are out of scope until S5.
+Safety gate of the [acceleration plan](../ACCELERATION_PLAN.md) for the Git CLI adapter (`src/adapters/git/`). Design choice: [ADR-011](../architecture/adr/ADR-011-git-cli-adapter.md). Network remotes: see the [S5 model](S5_THREAT_MODEL.md).
 
 ## Assets and adversaries
 

@@ -634,10 +634,10 @@ describe('hostile repository and environment', () => {
     expect(changes.map((c) => c.path)).toEqual(['app.txt']);
   });
 
-  it('has no remote operations', async () => {
+  it('has no remote operations without a configured remote', async () => {
     const repository: RepositoryPort = await open(createRepository());
-    await expect(repository.push({ revision: 'x', sourceBranch: 'y' })).rejects.toThrow('S5');
-    await expect(repository.remoteContains('y', 'x')).rejects.toThrow('S5');
+    await expect(repository.push({ revision: 'x', sourceBranch: 'y' })).rejects.toThrow('no remote is configured');
+    await expect(repository.remoteContains('y', 'x')).rejects.toThrow('no remote is configured');
   });
 });
 
