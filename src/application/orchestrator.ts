@@ -330,13 +330,15 @@ export class Delivery {
     }
   }
 
-  #perform(step: Step): Promise<void> {
+  async #perform(step: Step): Promise<void> {
     // Bound by the first step, which only reads; also binds records saved before S4.
     this.#r.repositoryId ??= this.ports.repository.id;
     if (this.#r.repositoryId !== this.ports.repository.id) {
       this.#block('this delivery belongs to another repository; nothing was done');
-      return Promise.resolve();
+      return;
     }
+    // Also before validate, commit and push: a reconcile must not step past what an agent run left behind.
+    if (this.ports.agent.verifyIntegrity) await this.ports.agent.verifyIntegrity();
     switch (step.kind) {
       case 'prepare':
         return this.#prepare();

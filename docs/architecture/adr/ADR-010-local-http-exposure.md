@@ -27,6 +27,8 @@ The control center needs to read delivery state live and to record human decisio
 ## Consequences
 
 - Reconnecting needs no replay logic. Snapshots grow with history; add a cursor and pagination when that matters.
-- Protects against other web pages and other users. It does **not** protect against processes of the same user, which can read the token file or the database. S6 changed the token so that an agent child finds no file with it: see the amendment below.
+- Protects against other web pages and other users. It does **not** protect against processes of the same user, which can read the token file or the database. S6 narrowed this without closing it: see the amendment below.
 - Plain HTTP: traffic stays on the loopback interface.
-- Amended by S6: the token is generated at each start, held in memory and printed once in the link; it is not stored in the data directory (a stale `access-token` file is deleted at start). An open tab cannot reconnect after a restart and shows the unauthorized state until the new link is opened. The token is not in the environment or arguments of any child the orchestrator starts. Residual risk: [S6 threat model](../../security/S6_THREAT_MODEL.md).
+- Amended by S6: the token is generated at each start, held in memory and printed once in the link; it is not stored in the data directory (a stale `access-token` file is deleted at start). An open tab cannot reconnect after a restart and shows the unauthorized state until the new link is opened. The orchestrator puts the token in no child's environment or arguments.
+- This removes one way for a process of the same user to approve: reading a token file. **It does not contain such a process.** It can still write the database, and may find the token in browser storage, history or terminal output. On macOS, the agent and the checks that run its code are additionally sandboxed, which blocks the paths tested but not every one; on Linux and elsewhere there is no operating-system containment. See the [S6 threat model](../../security/S6_THREAT_MODEL.md).
+- The default data directory is now `~/.delivery-orchestrator/control-center`, outside any working copy an agent edits.

@@ -106,7 +106,10 @@ for (const action of scenario.actions) {
       break;
     case 'orphan': {
       const child = spawn(process.execPath, ['-e', `require('fs').writeFileSync(${JSON.stringify(action.to)}, String(process.pid)); setTimeout(()=>{}, 600000)`], {
-        stdio: 'ignore',
+        // By default it escapes nothing; it can also leave the group, hold the output and drop its environment.
+        stdio: action.holdOutput ? ['ignore', 'inherit', 'inherit'] : 'ignore',
+        detached: action.newSession === true,
+        ...(action.clearEnv ? { env: {} } : {}),
       });
       child.unref();
       break;

@@ -60,7 +60,7 @@ pnpm install
 pnpm start
 ```
 
-Open the link it prints. It listens on `127.0.0.1` only, and the part after `#` is the access token ([ADR-010](docs/architecture/adr/ADR-010-local-http-exposure.md)). Start a synthetic delivery, then make its decisions in the Action Center: choose the target, approve or reject with feedback, allow more corrections, resume, reconcile or cancel. Deliveries are kept in `.delivery/control-center`; use `--data-dir` and `--port` to change them. Everything shown is simulated, and nothing is merged.
+Open the link it prints. It listens on `127.0.0.1` only, and the part after `#` is the access token ([ADR-010](docs/architecture/adr/ADR-010-local-http-exposure.md)). Start a synthetic delivery, then make its decisions in the Action Center: choose the target, approve or reject with feedback, allow more corrections, resume, reconcile or cancel. Deliveries are kept in `~/.delivery-orchestrator/control-center`, outside the working copy (before S6 the default was `.delivery/control-center`); use `--data-dir` and `--port` to change them. Everything shown is simulated, and nothing is merged.
 
 ## Planned capabilities
 

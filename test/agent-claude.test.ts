@@ -154,7 +154,7 @@ describe('environment and credentials', () => {
     await agent.fix([{ id: 'F', summary: 'x' }]);
     const seen = JSON.parse(box.read(dump)) as { env: Record<string, string>; cwd: string; argv: string[] };
     // macOS adds __CF_USER_TEXT_ENCODING to every process itself.
-    expect(Object.keys(seen.env).filter((name) => name !== '__CF_USER_TEXT_ENCODING').sort()).toEqual(['FAKE_AGENT_SCENARIO', 'HOME', 'LANG', 'PATH', 'TMPDIR']);
+    expect(Object.keys(seen.env).filter((name) => name !== '__CF_USER_TEXT_ENCODING').sort()).toEqual(['DELIVERY_CHILD_MARKER', 'FAKE_AGENT_SCENARIO', 'HOME', 'LANG', 'PATH', 'TMPDIR']);
     expect(seen.env['HOME']).toBe(box.home); // the agent's own home, not the developer's
     expect(JSON.stringify(seen)).not.toMatch(/glpat|sk-synthetic|a{64}/);
     expect(seen.cwd).toBe(box.root);

@@ -39,6 +39,11 @@ export interface RepositoryPort {
 export interface AgentPort {
   review(): Promise<readonly Finding[]>;
   fix(findings: readonly Finding[], feedback?: string): Promise<void>;
+  /**
+   * Rejects while an earlier agent run has left something that must not be acted
+   * on. Asked before every step, so that a delivery stays blocked.
+   */
+  verifyIntegrity?(): Promise<void>;
 }
 
 export interface MergeRequest {

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { RunRegistry } from '../src/adapters/agent/supervisor.js';
-import { alive, FAKE_AGENT, Sandbox, until } from './agent-helpers.js';
+import { type Action, alive, FAKE_AGENT, Sandbox, until } from './agent-helpers.js';
 
 let box: Sandbox;
 let compiled: string;
@@ -28,9 +28,9 @@ beforeEach(() => {
 afterEach(() => box.dispose());
 
 /** An "orchestrator" in its own process that starts a long fix and reports the agent's pid. */
-function startOrchestrator(watchdogSeconds: number): { pid: number; agentPid: string } {
+function startOrchestrator(watchdogSeconds: number, before: Action[] = []): { pid: number; agentPid: string } {
   const pidFile = join(box.directory, 'agent.pid');
-  const scenario = box.scenario([{ do: 'pid', to: pidFile }, { do: 'sleep', ms: 600_000 }]);
+  const scenario = box.scenario([...before, { do: 'pid', to: pidFile }, { do: 'sleep', ms: 600_000 }]);
   const script = join(box.directory, 'orchestrator.mjs');
   writeFileSync(
     script,
@@ -97,7 +97,7 @@ describe('the orchestrator is killed without warning', () => {
 
     const registry = new RunRegistry(join(box.runs, 'records'));
     const [record] = registry.unfinished();
-    registry.write({ ...record!, identity: 'Mon Jan  1 00:00:00 2001' }); // as if the pid now belongs to someone else
+    registry.write({ ...record!, identity: 'Mon Jan  1 00:00:00 2001', marker: '0'.repeat(16) }); // as if the pid now belongs to someone else
     expect((await registry.recover()).map((r) => r.state)).toEqual(['gone-after-restart']);
     expect(alive(agent)).toBe(true);
     process.kill(-agent, 'SIGKILL'); // test cleanup
@@ -135,12 +135,34 @@ setTimeout(() => process.exit(0), 700);
   });
 });
 
+describe('the orchestrator receives a signal', () => {
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    it(`stops the agent on ${signal} and still ends by that signal`, async () => {
+      const orchestrator = startOrchestrator(3600); // the watchdog will not be the one
+      await until(() => box.exists(join(box.directory, 'agent.pid')));
+      const agent = Number(orchestrator.agentPid);
+      process.kill(orchestrator.pid, signal);
+      await until(() => !alive(agent) && !alive(orchestrator.pid), 3000);
+    });
+  }
+});
+
+describe('Git tampering while the orchestrator is killed', () => {
+  it('is found by the restarted orchestrator', async () => {
+    const orchestrator = startOrchestrator(0.2, [{ do: 'write', path: '.git/hooks/pre-commit', content: 'x' }]);
+    await until(() => box.exists(join(box.directory, 'agent.pid')));
+    process.kill(orchestrator.pid, 'SIGKILL');
+    await until(() => !alive(orchestrator.pid));
+    await expect(box.agent([]).verifyIntegrity()).rejects.toThrow(/Git's own files/);
+  });
+});
+
 describe('run identity', () => {
   it('is on disk while the agent runs, with no secret in it, and gone from the in-flight list afterwards', async () => {
     const agent = box.agent([{ do: 'sleep', ms: 300 }]);
     const running = agent.fix([{ id: 'F', summary: 'x' }]);
     await until(() => agent.inFlight().length === 1);
-    expect(Object.keys(agent.inFlight()[0]!).sort()).toEqual(['identity', 'label', 'pid', 'root', 'runId', 'startedAt', 'state']);
+    expect(Object.keys(agent.inFlight()[0]!).sort()).toEqual(['identity', 'label', 'marker', 'pid', 'root', 'runId', 'startedAt', 'state']);
     await running;
     expect(agent.inFlight()).toEqual([]);
   });

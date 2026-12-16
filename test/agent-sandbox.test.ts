@@ -24,12 +24,12 @@ describe('profile', () => {
 describe.skipIf(!available)('operating-system containment', () => {
   it('lets the agent edit the working copy and nothing else', async () => {
     const results = ['hidden-read', 'outside-write', 'git-write', 'home-write'].map((name) => join(box.home, `${name}.txt`));
-    writeFileSync(join(box.data, 'delivery.db'), 'secret');
+    writeFileSync(join(box.data, 'deliveries.sqlite'), 'secret');
     mkdirSync(temporaryDirectory(box.runs), { recursive: true });
     const agent = box.agent(
       [
         { do: 'write', path: 'app.txt', content: 'fixed\n' },
-        { do: 'read-absolute', path: join(box.data, 'delivery.db'), to: results[0] },
+        { do: 'read-absolute', path: join(box.data, 'deliveries.sqlite'), to: results[0] },
         { do: 'write-absolute', path: join(box.outside, 'planted'), content: 'x', to: results[1] },
         { do: 'write-absolute', path: join(box.root, '.git', 'hooks', 'pre-commit'), content: 'x', to: results[2] },
         { do: 'write-absolute', path: join(box.home, 'settings.json'), content: '{}', to: results[3] },

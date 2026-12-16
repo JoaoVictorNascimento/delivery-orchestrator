@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
@@ -13,7 +14,8 @@ Without --scenario you make the decisions yourself. All data is synthetic.
 With --data-dir the delivery is saved: run the same command again to continue it.
 --crash-after kills the process right after that synthetic effect.
 serve opens the local control center on 127.0.0.1 and keeps its data in
---data-dir (default .delivery/control-center). It prints the link to open.`;
+--data-dir (default ~/.delivery-orchestrator/control-center, outside any working
+copy that an agent edits). It prints the link to open.`;
 
 function interactiveDecider(): Decider & { close(): void } {
   const rl = createInterface({ input: process.stdin });
@@ -70,7 +72,7 @@ const port = values.port === undefined ? undefined : Number(values.port);
 async function runControlCenter(): Promise<void> {
   // Loaded on demand, like the store.
   const { serve } = await import('../server/serve.js');
-  const server = await serve({ directory: directory ?? '.delivery/control-center', ...(port === undefined ? {} : { port }) });
+  const server = await serve({ directory: directory ?? join(homedir(), '.delivery-orchestrator', 'control-center'), ...(port === undefined ? {} : { port }) });
   console.log(`[SIMULATED] Control center ready. Open this link (it grants access):\n${server.url}`);
   console.log('Press Ctrl+C to stop.');
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {

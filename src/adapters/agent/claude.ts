@@ -7,7 +7,7 @@ import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, realpathSync
 import { delimiter, isAbsolute, join, sep } from 'node:path';
 import type { AgentPort } from '../../application/ports.js';
 import type { Finding } from '../../domain/readiness.js';
-import { gitFingerprint } from './guard.js';
+import { GitBaseline } from './guard.js';
 import { RunFailure, RunRegistry, type RunRecord, supervise } from './supervisor.js';
 
 /** The agent changed something it must not, or did not behave. Nothing was approved or published. */
@@ -48,6 +48,9 @@ export const MAX_FINDINGS = 50;
 export const MAX_SUMMARY = 500;
 const MAX_FEEDBACK = 2000;
 
+/** Variables that change what the child runs, reads or connects through; the adapter decides these. */
+const RESERVED_ENV = /^(HOME|PATH|TMPDIR|LANG|LC_.*|NODE_.*|LD_.*|DYLD_.*|XDG_.*|CLAUDE_CONFIG_DIR)$|PROXY/;
+
 /** Variables that carry orchestrator, Git or remote credentials; never passed, even when asked. */
 const FORBIDDEN_ENV = /^(GIT_|GITLAB|GL_|CI_|DELIVERY|SSH_|GPG_|AWS_|GOOGLE_|AZURE_|NPM_|GH_|GITHUB_)|TOKEN|SECRET|PASSWORD|CREDENTIAL/i;
 
@@ -83,6 +86,7 @@ export class ClaudeCodeAgent implements AgentPort {
   readonly #o: Required<Pick<ClaudeAgentOptions, 'reviewTimeoutMs' | 'fixTimeoutMs' | 'maxOutputBytes' | 'watchdogSeconds' | 'graceMs'>> &
     ClaudeAgentOptions;
   readonly #registry: RunRegistry;
+  readonly #baseline: GitBaseline;
   readonly #baseEnv: Record<string, string>;
   #queue: Promise<unknown> = Promise.resolve();
 
@@ -101,7 +105,7 @@ export class ClaudeCodeAgent implements AgentPort {
     accessSync(options.binary, constants.X_OK);
     if (!statSync(options.binary).isFile()) throw new Error('the agent executable is not a file');
     for (const name of options.passEnv ?? []) {
-      if (!/^[A-Z_][A-Z0-9_]*$/.test(name) || (FORBIDDEN_ENV.test(name) && name !== 'ANTHROPIC_API_KEY')) {
+      if (!/^[A-Z_][A-Z0-9_]*$/.test(name) || RESERVED_ENV.test(name) || (FORBIDDEN_ENV.test(name) && name !== 'ANTHROPIC_API_KEY')) {
         throw new Error(`environment variable ${name} cannot be passed to the agent`);
       }
     }
@@ -129,6 +133,7 @@ export class ClaudeCodeAgent implements AgentPort {
     // Records are written by the orchestrator only; a sandboxed agent may write to `temporary` and nowhere else here.
     this.#registry = new RunRegistry(join(options.runsDirectory, 'records'));
     mkdirSync(temporaryDirectory(options.runsDirectory), { recursive: true, mode: 0o700 });
+    this.#baseline = new GitBaseline(this.#registry.directory, root);
   }
 
   /** Runs still recorded as in flight, for reconciliation. Stopping them is `recover`. */
@@ -139,6 +144,10 @@ export class ClaudeCodeAgent implements AgentPort {
   /** Stops runs left by an earlier orchestrator. Called before every run. */
   recover(): Promise<RunRecord[]> {
     return this.#registry.recover();
+  }
+
+  verifyIntegrity(): Promise<void> {
+    return this.#serial(async () => this.#baseline.check());
   }
 
   review(): Promise<readonly Finding[]> {
@@ -183,27 +192,34 @@ export class ClaudeCodeAgent implements AgentPort {
 
   async #run(label: 'review' | 'fix', args: string[], timeoutMs: number): Promise<string> {
     const { root } = this.#o;
+    this.#baseline.begin(); // durable before the agent can act
     const temporary = mkdtempSync(join(temporaryDirectory(this.#o.runsDirectory), 'run-'));
-    const gitBefore = gitFingerprint(root);
     const launch = (this.#o.launch ?? ((binary, rest) => ({ binary, args: [...rest] })))(this.#o.binary, args);
     try {
-      const result = await supervise(
-        {
-          binary: launch.binary,
-          args: launch.args,
-          cwd: root,
-          env: { ...this.#baseEnv, TMPDIR: realpathSync(temporary) },
-          label,
-          root,
-          timeoutMs,
-          maxOutputBytes: this.#o.maxOutputBytes,
-          watchdogSeconds: this.#o.watchdogSeconds,
-          graceMs: this.#o.graceMs,
-        },
-        this.#registry,
-      );
-      if (gitFingerprint(root) !== gitBefore) {
-        throw new AgentFailure(`the agent changed Git's own files (config, hooks, refs or HEAD) during ${label}`);
+      let result;
+      let stillRunning = false;
+      try {
+        result = await supervise(
+          {
+            binary: launch.binary,
+            args: launch.args,
+            cwd: root,
+            env: { ...this.#baseEnv, TMPDIR: realpathSync(temporary) },
+            label,
+            root,
+            timeoutMs,
+            maxOutputBytes: this.#o.maxOutputBytes,
+            watchdogSeconds: this.#o.watchdogSeconds,
+            graceMs: this.#o.graceMs,
+          },
+          this.#registry,
+        );
+      } catch (error) {
+        stillRunning = error instanceof RunFailure && error.reason === 'exit';
+        throw error;
+      } finally {
+        // Compared however the run ended. While something may still run, the baseline is kept.
+        if (!stillRunning) this.#baseline.check();
       }
       if (result.code !== 0) {
         throw new AgentFailure(`the agent exited with code ${result.code} during ${label}: ${clean(result.stderr, 300).trim()}`);
