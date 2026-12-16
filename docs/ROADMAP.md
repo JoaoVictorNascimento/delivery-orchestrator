@@ -34,7 +34,7 @@ Approved on 2026-12-11; see the [acceleration plan](ACCELERATION_PLAN.md). Slice
 | S2 | Kill and resume without duplicated effects | Merged on 2026-12-11 |
 | S3 | Control center (three screens) | Merged on 2026-12-11 |
 | S4 | Real local Git, after the safety gate | Implemented on its branch; awaiting owner review and merge |
-| S5 | GitLab laboratory | Not authorized |
+| S5 | GitLab laboratory | Implemented on its branch; awaiting owner review |
 | S6 | One real agent | Not authorized |
 | S7 | Remaining P0 | Not authorized |
 
