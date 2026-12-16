@@ -4,6 +4,7 @@
  * travels only in the environment of the Git child process.
  */
 import { redact, type Secret } from './secret.js';
+import { clean } from './text.js';
 
 export interface RemoteTarget {
   /** `https://host/group/project.git`, built from the pinned configuration. */
@@ -30,20 +31,31 @@ export function remoteArgs(remote: RemoteTarget): string[] {
   ].flatMap((setting) => ['-c', setting]);
 }
 
-/** The credential, as a header, through Git's environment configuration (never argv). */
+/**
+ * The credential, as a header, through Git's environment configuration (never argv).
+ * The header is scoped to the pinned URL, so Git does not send it anywhere else
+ * even if something managed to redirect the request.
+ */
 export function remoteEnv(remote: RemoteTarget): Record<string, string> {
   const basic = Buffer.from(`oauth2:${remote.secret.reveal()}`).toString('base64');
   return {
     GIT_CONFIG_COUNT: '1',
-    GIT_CONFIG_KEY_0: 'http.extraHeader',
+    GIT_CONFIG_KEY_0: `http.${remote.url}.extraHeader`,
     GIT_CONFIG_VALUE_0: `Authorization: Basic ${basic}`,
   };
 }
 
-export const scrub = (text: string, remote: RemoteTarget): string => redact(text, [remote.secret]);
+/** Git and server output (including `remote:` lines) before it can reach an error, a log or a record. */
+export const scrub = (text: string, remote: RemoteTarget): string => clean(redact(text, [remote.secret]), 500);
 
 /** Repository configuration that could redirect, proxy or capture a remote operation. */
 export function isUnsafeRemoteConfig(key: string): boolean {
+  // Git looks a URL up as a remote name: `remote.<url>.url` or `.pushurl` would redirect
+  // the pinned URL. Only plain nicknames, such as `origin`, may have a section.
+  if (key.startsWith('remote.')) {
+    const end = key.lastIndexOf('.');
+    if (end > 'remote.'.length && !/^[a-z0-9_-][a-z0-9_.-]*$/.test(key.slice('remote.'.length, end))) return true;
+  }
   return (
     key.startsWith('url.') ||
     key.startsWith('credential.') ||

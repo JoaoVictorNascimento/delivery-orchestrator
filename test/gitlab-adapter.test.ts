@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createLab, GitLabError, GitLabPending, Incomplete } from '../src/adapters/gitlab/index.js';
+import { clean } from '../src/adapters/gitlab/text.js';
 import { evaluateReadiness } from '../src/domain/readiness.js';
 import { FakeGitLabServer, PROJECT, seedWorkingCopy, TOKEN } from './gitlab-fake-server.js';
 
@@ -121,10 +122,22 @@ describe('merge request: find, create, never duplicate', () => {
     await expect(lab().findMergeRequest(pair)).rejects.toThrow(/more than one/);
   });
 
-  it('refuses a merge request from a fork that uses the same branch name', async () => {
+  it('never adopts a fork merge request with the same branch name', async () => {
     publishBranch('feature/a');
     fake.addMr({ source: 'feature/a', target: 'main', sourceProject: 99 });
-    await expect(lab().findMergeRequest(pair)).rejects.toThrow(/same project/);
+    expect(await lab().findMergeRequest(pair)).toBeUndefined();
+  });
+
+  it('is not blocked by a fork merge request next to ours', async () => {
+    publishBranch('feature/a');
+    fake.addMr({ source: 'feature/a', target: 'main', sourceProject: 99 });
+    const gitlab = lab();
+    const ours = await gitlab.createMergeRequest(pair);
+    expect(ours.iid).toBe(2);
+    expect((await gitlab.findMergeRequest(pair))?.iid).toBe(2);
+    // A fork whose project was deleted has no source project at all.
+    fake.rawMrs.push({ iid: 3, source_branch: 'feature/a', target_branch: 'main', state: 'opened', project_id: 7, source_project_id: null });
+    expect((await gitlab.findMergeRequest(pair))?.iid).toBe(2);
   });
 
   it('refuses a merge request whose URL leaves the pinned host', async () => {
@@ -275,7 +288,7 @@ describe('evidence keeps unknown unknown', () => {
 
   it('keeps approvals unknown unless the project is trusted to reset them on push', async () => {
     const { handle } = await ready();
-    fake.approvals = { approvals_required: 1, approved_by: [{ user: { id: 1 } }] };
+    fake.approvals = { approvals_required: 1, approvals_left: 0, approved: true, approved_by: [{ user: { id: 1 } }] };
     expect((await lab().getEvidence(handle)).approvals).toMatchObject({ required: null, given: null });
     expect((await lab('' + TOKEN, { approvalsResetOnPush: true }).getEvidence(handle)).approvals).toMatchObject({ required: 1, given: 1 });
   });
@@ -286,6 +299,69 @@ describe('evidence keeps unknown unknown', () => {
     expect((await lab().getEvidence(handle)).approvals).toMatchObject({ required: null, given: null });
     fake.overrides.push((_req, res, url) => (url.pathname.endsWith('/approvals') ? (res.writeHead(403).end('{}'), true) : false));
     expect((await lab().getEvidence(handle)).approvals).toMatchObject({ required: null, given: null });
+  });
+
+  it.each([
+    ['approved disagrees with approvals_left', { approvals_required: 1, approvals_left: 0, approved: false, approved_by: [{}] }],
+    ['approved while approvals are left', { approvals_required: 1, approvals_left: 1, approved: true, approved_by: [] }],
+    ['fewer approvers than counted', { approvals_required: 2, approvals_left: 0, approved: true, approved_by: [{}] }],
+    ['more left than required', { approvals_required: 1, approvals_left: 2, approved: false, approved_by: [] }],
+    ['no approvals_left', { approvals_required: 1, approved: true, approved_by: [{}] }],
+    ['no approved', { approvals_required: 1, approvals_left: 0, approved_by: [{}] }],
+  ])('keeps approvals unknown when %s', async (_name, approvals) => {
+    const { handle } = await ready();
+    fake.approvals = approvals;
+    const evidence = await lab(TOKEN, { approvalsResetOnPush: true }).getEvidence(handle);
+    expect(evidence.approvals).toMatchObject({ required: null, given: null });
+  });
+
+  it('does not count an approver that satisfies no rule', async () => {
+    const { handle, sha } = await ready();
+    fake.approvals = { approvals_required: 1, approvals_left: 1, approved: false, approved_by: [{ user: { id: 1 } }] };
+    const evidence = await lab(TOKEN, { approvalsResetOnPush: true }).getEvidence(handle);
+    expect(evidence.approvals).toMatchObject({ required: 1, given: 0 });
+    expect(evaluateReadiness(evidence, { revision: sha, target: 'main' }).result).toBe('not-ready');
+  });
+
+  const good = { name: 'test', status: 'success', allow_failure: false };
+
+  it.each(['failed', 'canceled', 'running', 'manual', 'something_new'])(
+    'is not ready when the pipeline is %s although the listed jobs succeeded',
+    async (status) => {
+      const { handle, sha } = await ready();
+      fake.pipelines = [{ id: 30, sha, status, jobs: [good] }];
+      expect(evaluateReadiness(await lab().getEvidence(handle), { revision: sha, target: 'main' }).result).not.toBe('ready');
+    },
+  );
+
+  it.each([
+    ['the downstream pipeline failed', { status: 'success', downstream_pipeline: { status: 'failed' } }],
+    ['the downstream pipeline is running', { status: 'success', downstream_pipeline: { status: 'running' } }],
+    ['there is no downstream pipeline to read', { status: 'success', downstream_pipeline: null }],
+    ['the trigger itself failed', { status: 'failed', downstream_pipeline: null }],
+  ])('is not ready when %s', async (_name, bridge) => {
+    const { handle, sha } = await ready();
+    fake.pipelines = [{ id: 31, sha, jobs: [good], bridges: [{ name: 'trigger', allow_failure: false, ...bridge }] }];
+    expect(evaluateReadiness(await lab().getEvidence(handle), { revision: sha, target: 'main' }).result).not.toBe('ready');
+  });
+
+  it('is ready with a successful downstream pipeline', async () => {
+    const { handle, sha } = await ready();
+    const bridge = { name: 'trigger', status: 'success', allow_failure: false, downstream_pipeline: { status: 'success' } };
+    fake.pipelines = [{ id: 32, sha, jobs: [good], bridges: [bridge] }];
+    expect(evaluateReadiness(await lab().getEvidence(handle), { revision: sha, target: 'main' }).result).toBe('ready');
+  });
+
+  it('has no pipeline when an entry cannot be read, or when bridges cannot be', async () => {
+    const { handle, sha } = await ready();
+    fake.overrides.push((_req, res, url) => {
+      if (!url.pathname.endsWith(`/merge_requests/${handle.iid}/pipelines`)) return false;
+      res.writeHead(200, { 'x-next-page': '' }).end(JSON.stringify([{ id: 1, sha, status: 'success' }, { status: 'failed' }]));
+      return true;
+    });
+    expect((await lab().getEvidence(handle)).pipeline).toBeNull();
+    fake.overrides = [(_req, res, url) => (url.pathname.endsWith('/bridges') ? (res.writeHead(403).end('{}'), true) : false)];
+    expect((await lab().getEvidence(handle)).pipeline).toBeNull();
   });
 
   it('refuses evidence for a merge request that no longer matches the recorded pair', async () => {
@@ -335,6 +411,22 @@ describe('text written by other people is data', () => {
     const post = fake.requests.find((r) => r.method === 'POST')!;
     expect(JSON.parse(post.body)).toMatchObject({ source_branch: odd, target_branch: 'main', remove_source_branch: false });
     for (const r of fake.requests) expect(r.url).not.toContain(odd); // always percent-encoded
+  });
+});
+
+describe('invisible characters', () => {
+  it.each(['\u061c', '\u2060', '\u2064', '\ufeff', '\u00ad', '\u202e', '\u200b', '\u{e0041}', '\u2028', '\u001b'])('removes %j', (char) => {
+    expect(clean(`a${char}b`)).toBe('a b');
+  });
+
+  it('does not offer a branch whose name would not display as it is', async () => {
+    fake.extraBranches = ['ma\u00adin', 'release\u2060', 'x\u061cy', 'ok'];
+    expect(await lab().listBranches()).toEqual(['main', 'ok']);
+  });
+
+  it('refuses to open a merge request from a branch into itself', async () => {
+    await expect(lab().createMergeRequest({ sourceBranch: 'main', target: 'main' })).rejects.toThrow(/target branch/);
+    expect(fake.mrs).toHaveLength(0);
   });
 });
 

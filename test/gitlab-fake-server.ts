@@ -39,8 +39,8 @@ export class FakeGitLabServer {
   readonly mrs: Mr[] = [];
   /** Raw payloads added to the merge request list as they are (adversarial content). */
   rawMrs: unknown[] = [];
-  pipelines: { id: number; sha: string; jobs: unknown[] }[] = [];
-  approvals: unknown = { approvals_required: 0, approved_by: [] };
+  pipelines: { id: number; sha: string; jobs: unknown[]; status?: string; bridges?: unknown[] }[] = [];
+  approvals: unknown = { approvals_required: 0, approvals_left: 0, approved: true, approved_by: [] };
   discussions: unknown[] = [];
   extraBranches: string[] = [];
   autoProcess = true;
@@ -187,7 +187,7 @@ export class FakeGitLabServer {
     }
     if (path === '/merge_requests' && req.method === 'POST') {
       const payload = JSON.parse(body.toString('utf8')) as { source_branch: string; target_branch: string };
-      if (this.mrs.some((m) => m.state === 'opened' && m.source === payload.source_branch && m.target === payload.target_branch)) {
+      if (this.mrs.some((m) => m.state === 'opened' && m.sourceProject === this.projectId && m.source === payload.source_branch && m.target === payload.target_branch)) {
         return this.#send(res, 409, { message: 'Another open merge request already exists for this source branch' });
       }
       const mr = this.addMr({ source: payload.source_branch, target: payload.target_branch, processed: this.autoProcess });
@@ -202,7 +202,7 @@ export class FakeGitLabServer {
         case undefined:
           return this.#send(res, 200, this.#mrJson(mr));
         case '/pipelines':
-          return this.#paged(res, url, this.pipelines.map((p) => ({ id: p.id, sha: p.sha, status: 'success' })));
+          return this.#paged(res, url, this.pipelines.map((p) => ({ id: p.id, sha: p.sha, status: p.status ?? 'success' })));
         case '/approvals':
           return this.#send(res, 200, this.approvals);
         case '/discussions':
@@ -212,6 +212,10 @@ export class FakeGitLabServer {
     const jobs = /^\/pipelines\/(\d+)\/jobs$/.exec(path);
     if (jobs && req.method === 'GET') {
       return this.#paged(res, url, this.pipelines.find((p) => p.id === Number(jobs[1]))?.jobs ?? []);
+    }
+    const bridges = /^\/pipelines\/(\d+)\/bridges$/.exec(path);
+    if (bridges && req.method === 'GET') {
+      return this.#paged(res, url, this.pipelines.find((p) => p.id === Number(bridges[1]))?.bridges ?? []);
     }
     return this.#send(res, 404, { message: 'not found' });
   }

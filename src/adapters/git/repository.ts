@@ -23,6 +23,7 @@ import { basename, dirname, isAbsolute, join, parse, resolve, sep } from 'node:p
 import { DatabaseSync } from 'node:sqlite';
 import type { Commit, RepositoryPort, Snapshot } from '../../application/ports.js';
 import { DEFAULT_PROTECTED, isUnsafeRemoteConfig, type RemoteTarget, remoteArgs, remoteEnv, scrub } from '../gitlab/remote.js';
+import { clean } from '../gitlab/text.js';
 import { type Check, runCheck } from './checks.js';
 import { type Env, GitRunner } from './process.js';
 
@@ -309,12 +310,19 @@ export class GitRepository implements RepositoryPort {
       { env: remoteEnv(remote) },
     );
     // A failure is not "the branch does not exist": the answer is unknown.
-    if (result.code !== 0) throw new Error(`cannot read the remote branch: ${scrub(result.stderr.trim(), remote)}`);
-    const lines = result.stdout.split('\n').filter((line) => line !== '');
-    if (lines.length === 0) return undefined;
-    const match = lines.length === 1 ? /^([0-9a-f]{40}|[0-9a-f]{64})\t(.+)$/.exec(lines[0]!) : null;
-    if (!match || match[2] !== ref) throw new Error('unexpected answer from the remote');
-    return match[1];
+    if (result.code !== 0) throw new Error(`cannot read the remote branch: ${scrub(result.stderr, remote)}`);
+    // ls-remote patterns match the tail of a name (`refs/heads/x/refs/heads/a`), so only the exact ref counts.
+    const matches = result.stdout
+      .split('\n')
+      .filter((line) => line !== '')
+      .map((line) => {
+        const match = /^([0-9a-f]{40}|[0-9a-f]{64})\t(.+)$/.exec(line);
+        if (!match) throw new Error('unexpected answer from the remote');
+        return { revision: match[1]!, ref: match[2]! };
+      })
+      .filter((entry) => entry.ref === ref);
+    if (matches.length > 1) throw new Error('unexpected answer from the remote');
+    return matches[0]?.revision;
   }
 
   async remoteContains(branch: string, revision: string): Promise<boolean> {
@@ -336,11 +344,12 @@ export class GitRepository implements RepositoryPort {
    * remote. Never forced, never another branch, and only when the local branch is
    * that revision. The remote is checked afterwards.
    */
-  async push({ revision, sourceBranch }: { revision: string; sourceBranch: string }): Promise<void> {
+  async push({ revision, sourceBranch, target }: { revision: string; sourceBranch: string; target: string }): Promise<void> {
     const remote = this.#remote();
     if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(revision)) throw new RepositoryRefused('push needs a full revision ID');
     await this.#checkBranch(sourceBranch);
-    if ((remote.protectedBranches ?? DEFAULT_PROTECTED).includes(sourceBranch)) {
+    if (sourceBranch === target) throw new RepositoryRefused('the source branch is the target branch; nothing was pushed');
+    if ([...DEFAULT_PROTECTED, ...(remote.protectedBranches ?? [])].includes(sourceBranch)) {
       throw new RepositoryRefused(`${sourceBranch} is a protected branch and is never pushed to`);
     }
     await this.#asWriter(await this.#context(), async (context) => {
@@ -348,6 +357,10 @@ export class GitRepository implements RepositoryPort {
       const head = await this.#head(context);
       if (head.branch !== sourceBranch || head.revision !== revision) {
         throw new RepositoryRefused('the local branch is no longer the authorized branch and revision; nothing was pushed');
+      }
+      const defaultBranch = await this.#defaultBranch(context, remote);
+      if (defaultBranch === sourceBranch) {
+        throw new RepositoryRefused('the source branch is the default branch of the project; nothing was pushed');
       }
       const result = await this.#git.run(
         [
@@ -364,11 +377,23 @@ export class GitRepository implements RepositoryPort {
         ],
         { env: remoteEnv(remote) },
       );
-      if (result.code !== 0) throw new Error(`git push failed: ${scrub(result.stderr.trim(), remote)}`);
+      if (result.code !== 0) throw new Error(`git push failed: ${scrub(result.stderr, remote)}`);
     });
     if ((await this.remoteHead(sourceBranch)) !== revision) {
       throw new Error('the remote branch is not at the pushed revision after the push');
     }
+  }
+
+  /** What the remote's HEAD points to. Unknown means no push. */
+  async #defaultBranch(context: Context, remote: RemoteTarget): Promise<string> {
+    const result = await this.#git.run(
+      [...context.args, ...remoteArgs(remote), 'ls-remote', '--symref', remote.url, 'HEAD'],
+      { env: remoteEnv(remote) },
+    );
+    if (result.code !== 0) throw new Error(`cannot read the default branch: ${scrub(result.stderr, remote)}`);
+    const match = /^ref: refs\/heads\/([^\t\n]+)\tHEAD$/m.exec(result.stdout);
+    if (!match) throw new RepositoryRefused('the default branch of the project is unknown; nothing was pushed');
+    return match[1]!;
   }
 
   #remote(): RemoteTarget {
@@ -390,7 +415,7 @@ export class GitRepository implements RepositoryPort {
     for (let i = 0; i + 1 < parts.length; i += 2) {
       if (parts[i] === 'command') continue; // our own -c overrides
       const key = (parts[i + 1]!.split('\n')[0] ?? '').toLowerCase();
-      if (isUnsafeRemoteConfig(key)) throw new RepositoryRefused(`repository configuration could redirect a remote operation: ${key}`);
+      if (isUnsafeRemoteConfig(key)) throw new RepositoryRefused(`repository configuration could redirect a remote operation: ${clean(key)}`);
     }
   }
 

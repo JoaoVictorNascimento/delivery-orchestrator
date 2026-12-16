@@ -8,6 +8,7 @@ import type { GitLabPort, MergeRequest } from '../../application/ports.js';
 import type { CiJob, Evidence, Finding } from '../../domain/readiness.js';
 import { GitLabClient, GitLabError, Incomplete } from './client.js';
 import { type Pinned } from './config.js';
+import { clean } from './text.js';
 
 /** GitLab has not (yet) processed the pushed revision. Nothing is wrong; ask again later. */
 export class GitLabPending extends GitLabError {}
@@ -20,18 +21,6 @@ export interface AdapterOptions {
 }
 
 const HEX = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
-const SUMMARY_LIMIT = 200;
-
-/** Untrusted text: single line, no control or bidi characters, bounded. */
-export function clean(text: unknown, limit = SUMMARY_LIMIT): string {
-  const value = typeof text === 'string' ? text : '';
-  const flat = value
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return flat.length > limit ? `${flat.slice(0, limit - 1)}…` : flat;
-}
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -61,7 +50,11 @@ export class GitLabAdapter implements GitLabPort {
     const items = await this.#client.list('/repository/branches');
     const names = items.map((item) => (isObject(item) ? str(item['name']) : undefined));
     if (names.some((name) => name === undefined || name === '')) throw new Incomplete('a branch entry has no name');
-    return names as string[];
+    // Names become target options that people read. One with invisible or bidi characters
+    // is not offered: showing it cleaned would let someone pick a branch they did not see.
+    const shown = (names as string[]).filter((name) => clean(name, 255) === name);
+    if (shown.length === 0) throw new Incomplete('no branch with a displayable name');
+    return shown;
   }
 
   async findMergeRequest(request: { sourceBranch: string; target: string }): Promise<MergeRequest | undefined> {
@@ -71,6 +64,7 @@ export class GitLabAdapter implements GitLabPort {
 
   async createMergeRequest(request: { sourceBranch: string; target: string }): Promise<MergeRequest> {
     // Asked again here: a retry after a lost response must find the first one.
+    if (request.sourceBranch === request.target) throw new GitLabError('the source branch is the target branch');
     const existing = await this.#find(request);
     if (existing) return this.#settled(existing);
     let reply;
@@ -143,14 +137,8 @@ export class GitLabAdapter implements GitLabPort {
       target_branch: request.target,
     });
     // GitLab filters, but the answer is checked again: another pair, a closed one or a fork is not ours.
-    const matches = items
-      .map((item) => this.#parse(item))
-      .filter(
-        (p) =>
-          p.state === 'opened' &&
-          p.mergeRequest.sourceBranch === request.sourceBranch &&
-          p.mergeRequest.target === request.target,
-      );
+    // Dropped before parsing, so that someone else's entry cannot block the lookup.
+    const matches = items.filter((item) => !isForeign(item, request)).map((item) => this.#parse(item));
     if (matches.length > 1) throw new GitLabError('more than one open merge request exists for this branch pair');
     return matches[0];
   }
@@ -171,7 +159,7 @@ export class GitLabAdapter implements GitLabPort {
     if (project === undefined || int(value['source_project_id']) !== project) {
       throw new GitLabError('merge request does not come from the same project');
     }
-    if (!url.startsWith(`${this.#pin.origin}/`)) throw new GitLabError('merge request URL is outside the pinned host');
+    if (!url.startsWith(`${this.#pin.origin}/`) || clean(url, 2000) !== url) throw new GitLabError('merge request URL is outside the pinned host');
     const diff = value['diff_refs'];
     return {
       mergeRequest: { iid, url, sourceBranch: source, target },
@@ -213,18 +201,35 @@ export class GitLabAdapter implements GitLabPort {
   async #pipeline(base: string, mrSha: string, processed: boolean): Promise<Evidence['pipeline']> {
     if (!processed) return null;
     try {
-      const pipelines = await this.#client.list(`${base}/pipelines`);
-      const ids = pipelines.flatMap((p) => (isObject(p) && int(p['id']) !== undefined && str(p['sha']) ? [{ id: int(p['id'])!, sha: str(p['sha'])! }] : []));
-      if (ids.length === 0) return null;
-      const latest = ids.reduce((a, b) => (b.id > a.id ? b : a));
-      if (!HEX.test(latest.sha)) return null;
-      const items = await this.#client.list(`/pipelines/${latest.id}/jobs`);
+      const pipelines: { id: number; sha: string; status: unknown }[] = [];
+      for (const item of await this.#client.list(`${base}/pipelines`)) {
+        const id = isObject(item) ? int(item['id']) : undefined;
+        const sha = isObject(item) ? str(item['sha']) : undefined;
+        // An entry we cannot read might be the newest one.
+        if (!isObject(item) || id === undefined || !sha || !HEX.test(sha)) return null;
+        pipelines.push({ id, sha, status: item['status'] });
+      }
+      if (pipelines.length === 0) return null;
+      const latest = pipelines.reduce((a, b) => (b.id > a.id ? b : a));
       const jobs: CiJob[] = [];
-      for (const item of items) {
+      for (const item of await this.#client.list(`/pipelines/${latest.id}/jobs`)) {
         if (!isObject(item) || !str(item['name'])) return null;
         jobs.push({ name: clean(item['name'], 100), requiredness: requiredness(item['allow_failure']), status: jobStatus(item['status']) });
       }
-      return { revision: latest.sha === mrSha ? mrSha : latest.sha, jobs };
+      // Trigger jobs are not in the jobs list, and may succeed while the downstream pipeline does not.
+      for (const item of await this.#client.list(`/pipelines/${latest.id}/bridges`)) {
+        if (!isObject(item) || !str(item['name'])) return null;
+        const own = jobStatus(item['status']);
+        const downstream = item['downstream_pipeline'];
+        let status = own;
+        if (own === 'success') status = isObject(downstream) ? jobStatus(downstream['status']) : 'running';
+        jobs.push({ name: clean(item['name'], 100), requiredness: requiredness(item['allow_failure']), status });
+      }
+      // The pipeline's own verdict counts too: it covers whatever the two lists do not show.
+      if (latest.status !== 'success') {
+        jobs.push({ name: 'pipeline status', requiredness: 'required', status: jobStatus(latest.status) });
+      }
+      return { revision: latest.sha, jobs };
     } catch {
       return null;
     }
@@ -236,12 +241,16 @@ export class GitLabAdapter implements GitLabPort {
       const body = (await this.#client.request('GET', `${base}/approvals`)).body;
       if (!isObject(body)) return unknown;
       const required = int(body['approvals_required']);
+      const left = int(body['approvals_left']);
+      const approved = body['approved'];
       const approvedBy = body['approved_by'];
-      if (required === undefined || !Array.isArray(approvedBy)) return unknown;
-      if (required === 0) return { revision, required: 0, given: approvedBy.length };
+      if (required === undefined || left === undefined || typeof approved !== 'boolean' || !Array.isArray(approvedBy)) return unknown;
+      // GitLab decides what counts: `approved_by` may include approvals that satisfy no rule.
+      const given = required - left;
+      if (required < 0 || left < 0 || given < 0 || approved !== (left === 0) || approvedBy.length < given) return unknown;
       // Approvals on an older revision would count if the project keeps them after a push.
-      if (!this.#options.approvalsResetOnPush) return unknown;
-      return { revision, required, given: approvedBy.length };
+      if (required > 0 && !this.#options.approvalsResetOnPush) return unknown;
+      return { revision, required, given };
     } catch {
       return unknown;
     }
@@ -272,6 +281,15 @@ export class GitLabAdapter implements GitLabPort {
       return null;
     }
   }
+}
+
+/** An entry that is provably not this delivery's merge request. Anything unclear is kept and must parse. */
+function isForeign(item: unknown, request: { sourceBranch: string; target: string }): boolean {
+  if (!isObject(item)) return false;
+  const differs = (value: unknown, expected: string) => typeof value === 'string' && value !== expected;
+  // A fork (or a deleted one, with a null source project) carries the same branch name but other code.
+  const fork = int(item['project_id']) !== undefined && item['source_project_id'] !== undefined && item['source_project_id'] !== item['project_id'];
+  return fork || differs(item['source_branch'], request.sourceBranch) || differs(item['target_branch'], request.target) || differs(item['state'], 'opened');
 }
 
 function mergeability(mr: Parsed): Evidence['mergeable'] {

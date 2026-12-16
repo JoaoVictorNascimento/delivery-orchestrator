@@ -29,7 +29,7 @@ export function createLab(
     url: pinned.remoteUrl,
     secret,
     loopbackHttp: pinned.origin.startsWith('http:'),
-    protectedBranches: options.protectedBranches ?? DEFAULT_PROTECTED,
+    protectedBranches: [...DEFAULT_PROTECTED, ...(options.protectedBranches ?? [])],
   };
   return { gitlab, remote };
 }
