@@ -1,0 +1,68 @@
+/**
+ * The composition that real use needs: the agent and the checks, which run code
+ * the agent edited, under the same containment. Where no sandbox exists (any
+ * system but macOS) it refuses unless that is accepted explicitly.
+ */
+import { mkdirSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { isAbsolute, sep } from 'node:path';
+import type { Check } from '../git/checks.js';
+import { ClaudeCodeAgent, type ClaudeAgentOptions, temporaryDirectory } from './claude.js';
+import { agentHomeProtection, developerSecrets, sandboxAvailable, sandboxed, type SandboxPolicy } from './sandbox.js';
+
+export interface ContainedOptions extends Omit<ClaudeAgentOptions, 'launch'> {
+  /** The orchestrator's data: database, delivery records. Outside the working copy. */
+  readonly dataDirectory: string;
+  readonly checks: readonly Check[];
+  /** Ports the agent must not connect to, such as the control center's. */
+  readonly deniedLocalPorts?: readonly number[];
+  /** Run without operating-system containment where there is none. Off unless said. */
+  readonly allowUncontained?: boolean;
+  /** Home whose logins and browser sessions are hidden. */
+  readonly developerHome?: string;
+}
+
+export function contained(options: ContainedOptions): { agent: ClaudeCodeAgent; checks: readonly Check[]; contained: boolean } {
+  const { dataDirectory, checks, deniedLocalPorts = [], allowUncontained = false, developerHome = homedir(), ...agent } = options;
+  if (!isAbsolute(dataDirectory)) throw new Error('the data directory must be an absolute path');
+  mkdirSync(dataDirectory, { recursive: true, mode: 0o700 });
+  const root = realpathSync(agent.root);
+  const data = realpathSync(dataDirectory);
+  if (data === root || data.startsWith(root + sep)) throw new Error('the data directory must be outside the working copy');
+  mkdirSync(temporaryDirectory(agent.runsDirectory), { recursive: true, mode: 0o700 });
+  mkdirSync(agent.home, { recursive: true, mode: 0o700 });
+
+  if (!sandboxAvailable()) {
+    if (!allowUncontained) {
+      throw new Error(
+        'no operating-system sandbox here: the agent and the checks could write the delivery database. ' +
+          'Set allowUncontained only if that is acceptable',
+      );
+    }
+    return { agent: new ClaudeCodeAgent(agent), checks, contained: false };
+  }
+
+  const hidden = [data, ...developerSecrets(developerHome, [root, agent.home, agent.binary, agent.runsDirectory])];
+  const agentPolicy: SandboxPolicy = {
+    root,
+    writable: [agent.home, temporaryDirectory(agent.runsDirectory)],
+    hidden,
+    deniedLocalPorts,
+    ...agentHomeProtection(agent.home),
+  };
+  return {
+    agent: new ClaudeCodeAgent({ ...agent, launch: sandboxed(agentPolicy) }),
+    // The checks get neither the agent's login and records nor any network.
+    checks: checks.map((check) => ({
+      ...check,
+      launch: (binary, args, context) =>
+        sandboxed({
+          root: context.root,
+          writable: [context.home],
+          hidden: [...hidden, realpathSync(agent.home), realpathSync(agent.runsDirectory)],
+          network: 'none',
+        })(binary, args),
+    })),
+    contained: true,
+  };
+}

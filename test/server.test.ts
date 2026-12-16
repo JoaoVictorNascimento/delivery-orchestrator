@@ -1,5 +1,5 @@
 /** Control center over real HTTP: exposure (ADR-010), decisions (AC-16) and recovery (AC-11). */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { type IncomingMessage, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +10,7 @@ import { SqliteStore } from '../src/adapters/sqlite/store.js';
 import type { DeliveryDto, ScenarioId, StateSnapshot } from '../src/server/api.js';
 import { ControlCenter } from '../src/server/control-center.js';
 import { startServer } from '../src/server/http.js';
-import { accessToken } from '../src/server/serve.js';
+import { newAccessToken, removeLegacyToken } from '../src/server/serve.js';
 
 const TOKEN = 'a'.repeat(64);
 
@@ -234,11 +234,13 @@ describe('exposure', () => {
     }
   });
 
-  it('keeps the token private and stable in the data directory', () => {
-    const token = accessToken(directory);
+  it('keeps the token in memory only: new at every start, never in the data directory', () => {
+    const token = newAccessToken();
     expect(token).toMatch(/^[0-9a-f]{64}$/);
-    expect(accessToken(directory)).toBe(token);
-    expect(statSync(join(directory, 'access-token')).mode & 0o777).toBe(0o600);
+    expect(newAccessToken()).not.toBe(token);
+    writeFileSync(join(directory, 'access-token'), `${token}\n`);
+    removeLegacyToken(directory);
+    expect(existsSync(join(directory, 'access-token'))).toBe(false);
   });
 });
 

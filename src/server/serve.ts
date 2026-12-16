@@ -1,6 +1,6 @@
 /** Composes the control center: store, coordinator, HTTP server and polling. */
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SqliteStore } from '../adapters/sqlite/store.js';
@@ -10,18 +10,15 @@ import { HOST, startServer } from './http.js';
 export const DEFAULT_PORT = 4319;
 
 /**
- * Kept in the private data directory, so that an open tab can reconnect after a
- * restart. Whoever can read it can already change the delivery database.
+ * A new token for every start, held in memory and printed once in the link. It is
+ * never written to the data directory, so a process of the same user (an agent
+ * child, say) finds no file to read; ADR-010 and docs/security/S6_THREAT_MODEL.md.
  */
-export function accessToken(directory: string): string {
-  const file = join(directory, 'access-token');
-  let token = existsSync(file) ? readFileSync(file, 'utf8').trim() : '';
-  if (!/^[0-9a-f]{64}$/.test(token)) {
-    token = randomBytes(32).toString('hex');
-    writeFileSync(file, `${token}\n`, { mode: 0o600 });
-  }
-  chmodSync(file, 0o600);
-  return token;
+export const newAccessToken = (): string => randomBytes(32).toString('hex');
+
+/** Tokens written by earlier versions must not linger as a readable credential. */
+export function removeLegacyToken(directory: string): void {
+  rmSync(join(directory, 'access-token'), { force: true });
 }
 
 export interface ServeOptions {
@@ -44,7 +41,8 @@ export async function serve(options: ServeOptions) {
   const store = new SqliteStore(directory);
   try {
     const controlCenter = new ControlCenter(directory, store);
-    const token = accessToken(directory);
+    removeLegacyToken(directory);
+    const token = newAccessToken();
     const server = await startServer({ controlCenter, token, webDirectory, port });
     const poller = setInterval(
       () => controlCenter.poll().catch((error: unknown) => console.error('poll failed:', error instanceof Error ? error.message : error)),
