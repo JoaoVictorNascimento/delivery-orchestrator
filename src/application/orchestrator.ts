@@ -504,7 +504,7 @@ export class Delivery {
         this.#block('remote branch no longer holds the last published revision; nothing was pushed');
         return;
       }
-      await this.ports.repository.push({ revision, sourceBranch: branch });
+      await this.ports.repository.push({ revision, sourceBranch: branch, target: this.#r.target! });
     }
     this.#r.publishedRevision = revision;
     this.#r.step = { kind: 'merge-request', revision, branch };

@@ -33,7 +33,7 @@ export interface RepositoryPort {
   /** Whether the remote branch is at `revision` or already builds on it. */
   remoteContains(branch: string, revision: string): Promise<boolean>;
   /** Normal push only: a non-fast-forward is refused. There is deliberately no force or merge operation. */
-  push(request: { revision: string; sourceBranch: string }): Promise<void>;
+  push(request: { revision: string; sourceBranch: string; target: string }): Promise<void>;
 }
 
 export interface AgentPort {
