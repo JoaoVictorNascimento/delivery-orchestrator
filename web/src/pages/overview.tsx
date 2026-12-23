@@ -19,9 +19,11 @@ type Filter = (typeof FILTERS)[number];
 
 function StartDelivery() {
   const { t } = useTranslation();
-  const { start, canDecide } = useControlCenter();
+  const { start, canDecide, snapshot } = useControlCenter();
   const navigate = useNavigate();
   const [scenario, setScenario] = useState<ScenarioId>('feedback');
+  // Real deliveries are started from the command line, not from the browser.
+  if (snapshot?.simulated === false) return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Select value={scenario} onValueChange={(value) => setScenario(value as ScenarioId)}>

@@ -191,13 +191,15 @@ export function Shell({ children }: { children: ReactNode }) {
         <header className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-b px-4 py-2 md:px-6">
           <p className="text-sm font-semibold">{t(`nav.${section}`)}</p>
           <div className="flex flex-wrap items-center gap-3">
-            <span
-              title={t('app.simulatedDetail')}
-              className="border-warning text-warning inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-semibold"
-            >
-              <FlaskConical aria-hidden className="size-3.5" />
-              {t('app.simulated')}
-            </span>
+            {snapshot?.simulated !== false && (
+              <span
+                title={t('app.simulatedDetail')}
+                className="border-warning text-warning inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-semibold"
+              >
+                <FlaskConical aria-hidden className="size-3.5" />
+                {t('app.simulated')}
+              </span>
+            )}
             <Connection />
             <ThemeSelect />
           </div>
@@ -210,9 +212,11 @@ export function Shell({ children }: { children: ReactNode }) {
           ) : (
             status === 'connecting' && <p className="text-muted-foreground">{t('connection.loading')}</p>
           )}
-          <p className="text-muted-foreground mt-8 text-xs">
-            {t('app.simulated')} · {t('app.simulatedDetail')}
-          </p>
+          {snapshot?.simulated !== false && (
+            <p className="text-muted-foreground mt-8 text-xs">
+              {t('app.simulated')} · {t('app.simulatedDetail')}
+            </p>
+          )}
         </main>
       </div>
     </div>

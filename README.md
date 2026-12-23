@@ -62,6 +62,76 @@ pnpm start
 
 Open the link it prints. It listens on `127.0.0.1` only, and the part after `#` is the access token ([ADR-010](docs/architecture/adr/ADR-010-local-http-exposure.md)). Start a synthetic delivery, then make its decisions in the Action Center: choose the target, approve or reject with feedback, allow more corrections, resume, reconcile or cancel. Deliveries are kept in `~/.delivery-orchestrator/control-center`, outside the working copy (before S6 the default was `.delivery/control-center`); use `--data-dir` and `--port` to change them. Everything shown is simulated, and nothing is merged.
 
+### Real lab delivery (owner procedure, first real run)
+
+One configured command runs a real delivery over a real local repository, a lab GitLab project and the Claude Code agent, with the safety gates of S4, S5 and S6 intact ([S6.5 threat model](docs/security/S65_THREAT_MODEL.md)). It has never been run against a real GitLab or the real `claude` binary; this is that run. Use a **disposable lab project and synthetic content only**. Plan for macOS: elsewhere the command refuses to start unless the configuration sets `allowUncontained`, which lets the agent and the checks write the delivery database and approve.
+
+1. **Lab project.** In GitLab create a new private project, for example `lab-group/delivery-lab`, with a `main` branch (protected, the default) and a couple of small synthetic files. Nothing else is needed.
+2. **Token.** In the project: Settings, Access tokens. Role **Developer**, scope **`api`** (no narrower scope can open merge requests), expiry in a few days. Save it to a private file; do not paste it anywhere else:
+
+   ```bash
+   export LAB=~/delivery-lab && mkdir -p $LAB/data $LAB/agent-home $LAB/runs
+   (umask 077; printf 'Paste the token, then press Enter: '; read -rs T; printf %s "$T" > $LAB/token; unset T)
+   ```
+
+3. **Local repository.** Clone the lab project to `$LAB/repo`, then create a feature branch with an uncommitted change that has an obvious defect (the agent will review it). Make sure `git config user.name` and `user.email` are set there.
+
+   ```bash
+   git clone https://gitlab.example.com/lab-group/delivery-lab.git $LAB/repo   # your lab URL
+   git -C $LAB/repo switch -c feature/lab-1
+   # edit a file so that it contains a defect a reviewer would flag; leave it uncommitted
+   node dist/cli/local.js identify $LAB/repo   # prints the canonical root to put in the configuration
+   ```
+
+   Cloning over https may ask for a password: do not paste the lab token at that prompt, because Git's credential helper (the macOS keychain, usually) would store it where the sandbox does not hide it. Clone with SSH, a separate read-only credential, or a public/read-only lab project instead.
+4. **Agent login.** Either log in once inside the agent's own home (`HOME=$LAB/agent-home claude`, then exit) or use a limited API key and list `ANTHROPIC_API_KEY` in `passEnv`, exporting it in the shell that runs the command. Prefer the login inside the agent home to `passEnv`: any variable of the process that runs the command can be read by a required check. Do not point `agent.home` at your real home. Get the executable's real path with `readlink -f "$(which claude)"` (or `realpath`).
+5. **Configuration.** Write `$LAB/config.json` (outside the repository, readable only by you: `chmod 600`). Replace every placeholder; paths must be absolute (`~` and `$LAB` are not expanded inside the file):
+
+   ```json
+   {
+     "enableRealAgent": true,
+     "repository": {
+       "path": "/Users/you/delivery-lab/repo",
+       "checks": [{ "name": "test", "command": ["node", "--test"], "timeoutMs": 300000 }]
+     },
+     "gitlab": { "baseUrl": "https://gitlab.example.com", "project": "lab-group/delivery-lab" },
+     "token": { "file": "/Users/you/delivery-lab/token" },
+     "dataDir": "/Users/you/delivery-lab/data",
+     "agent": {
+       "binary": "/absolute/real/path/to/claude",
+       "home": "/Users/you/delivery-lab/agent-home",
+       "runsDirectory": "/Users/you/delivery-lab/runs",
+       "passEnv": ["ANTHROPIC_API_KEY"]
+     }
+   }
+   ```
+
+   The token is never part of this file (a file that contains one is refused). The token must be a `token.file`: a `token.env` variable is refused on macOS because a check could read it from the process environment. Add `"approvalsResetOnPush": true` only if the project removes approvals on push. Drop `passEnv` if you logged in inside the agent home. The checks run with **no network** in the sandbox.
+6. **Run once.**
+
+   ```bash
+   pnpm install && pnpm run build
+   chmod 600 $LAB/config.json
+   env -i PATH="$PATH" HOME="$HOME" node dist/cli/real.js start --config $LAB/config.json
+   ```
+
+   `env -i` starts the command with a minimal environment, so no cloud, GitHub or API credential of your shell is visible to the checks (the command warns if it finds credential-like variables anyway). Use the same prefix for `serve`. If you must use `passEnv`, export that one variable on the same line (`env -i PATH=... HOME=... ANTHROPIC_API_KEY=... node ...`).
+
+   Expected: `Contained by the macOS sandbox.`, a delivery id `REAL-xxxxxxxx`, then `State: AwaitingHuman (waiting for: select-target)`. Then open the control center on the same data (stop it with Ctrl+C when done; `start` and `serve` cannot run at the same time):
+
+   ```bash
+   env -i PATH="$PATH" HOME="$HOME" node dist/cli/real.js serve --config $LAB/config.json
+   ```
+
+   Open the printed link, choose the target branch `main`, **read the working-copy diff** (`git -C $LAB/repo status` and `git -C $LAB/repo diff`, including new files) and approve it or reject it with feedback. If the delivery shows as interrupted or blocked, read the reason before using Reconcile.
+7. **What to check.**
+   - The branch `feature/lab-1` exists in the lab project with exactly one new commit holding the approved change; `main` is unchanged; one merge request is open (not merged) from `feature/lab-1` to `main`.
+   - The token appears nowhere. Do not put it on a command line (it would be visible in the process list); search with a pattern file: `grep -rF -f $LAB/token $LAB --exclude=token` finds nothing, and neither does the terminal output.
+   - The agent changed only repository files (`.git` untouched, nothing in `$LAB/agent-home/.claude/settings*.json`), and no stray process remains (`pgrep -fl claude`).
+   - Crash recovery: start a second delivery with `start`, `kill -9` the node process while the agent runs, then run `serve` and use **Reconcile**. The agent is gone within about two seconds, and there is no second commit, branch or merge request.
+   - Record the `claude --version`, every flag or login error, and any GitLab answer the adapter rejected; each is a finding, not something to work around by disabling a gate.
+8. **Clean up.** Revoke the token, delete the lab project and `$LAB`.
+
 ## Planned capabilities
 
 - Project-aware code review using an existing Finding skill or compatible review adapter.

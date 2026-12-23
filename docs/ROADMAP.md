@@ -35,7 +35,8 @@ Approved on 2026-12-11; see the [acceleration plan](ACCELERATION_PLAN.md). Slice
 | S3 | Control center (three screens) | Merged on 2026-12-11 |
 | S4 | Real local Git, after the safety gate | Merged on 2026-12-14 |
 | S5 | GitLab laboratory | Merged on 2026-12-16; not yet run against a real GitLab |
-| S6 | One real agent | Implemented on its branch; awaiting owner review |
+| S6 | One real agent | Merged on 2026-12-16 |
+| S6.5 | Integration: one configured command runs a real delivery over a real local repository, GitLab project and agent | Implemented on its branch; awaiting owner review; not yet run against a real GitLab or the real Claude binary |
 | S7 | Remaining P0 | Not authorized |
 
 ## Release progression and priorities
