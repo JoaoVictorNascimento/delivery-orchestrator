@@ -16,8 +16,8 @@ export interface DeliveryDto extends DeliveryView {
 }
 
 export interface StateSnapshot {
-  /** Everything served today is synthetic and must be shown as such. */
-  readonly simulated: true;
+  /** True for synthetic worlds, which must be shown as such; false when real adapters are composed. */
+  readonly simulated: boolean;
   readonly deliveries: readonly DeliveryDto[];
 }
 

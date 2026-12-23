@@ -9,11 +9,20 @@ import { createFakeWorld } from '../adapters/fake/fakes.js';
 import { persistWorld, savedScenario } from '../adapters/fake/persisted-world.js';
 import { SCENARIO_IDS, SCENARIOS, type ScenarioId } from '../adapters/fake/scenarios.js';
 import { Delivery, listDeliveries } from '../application/orchestrator.js';
-import type { DeliveryStore } from '../application/ports.js';
+import type { DeliveryStore, Ports } from '../application/ports.js';
 import { DeliveryError } from '../domain/delivery.js';
 import type { Command, DeliveryDto, StateSnapshot } from './api.js';
 
 const PROJECT_ID = 'synthetic-project';
+/** Deliveries of the real composition (S6.5); they are started from the command line. */
+export const REAL_ID = /^REAL-[0-9a-f]{8}$/;
+export const newRealId = (): string => `REAL-${randomBytes(4).toString('hex')}`;
+
+/** Real adapters, composed by src/composition/real.ts. Without it the control center is synthetic. */
+export interface RealBackend {
+  readonly projectId: string;
+  readonly ports: Omit<Ports, 'store' | 'now'>;
+}
 /** Only these ids ever name a file. */
 const OWN_ID = /^SIM-[0-9a-f]{8}$/;
 
@@ -45,10 +54,13 @@ export class ControlCenter {
   #notifying = false;
   #polling: Promise<void> | undefined;
 
-  constructor(directory: string, store: DeliveryStore, pollTimeoutMs = POLL_TIMEOUT_MS) {
+  readonly #real: RealBackend | undefined;
+
+  constructor(directory: string, store: DeliveryStore, pollTimeoutMs = POLL_TIMEOUT_MS, real?: RealBackend) {
     this.#pollTimeoutMs = pollTimeoutMs;
+    this.#real = real;
     this.#worldDirectory = join(directory, 'worlds');
-    mkdirSync(this.#worldDirectory, { recursive: true, mode: 0o700 });
+    if (!real) mkdirSync(this.#worldDirectory, { recursive: true, mode: 0o700 });
     // Every save is announced, so that views follow a command while it runs.
     this.#store = {
       load: (id) => store.load(id),
@@ -72,7 +84,7 @@ export class ControlCenter {
 
   snapshot(): StateSnapshot {
     const deliveries = this.#list().map((view): DeliveryDto => {
-      const synthetic = this.#open(view.id);
+      const synthetic = this.#real ? undefined : this.#open(view.id);
       const busy = this.#busy.has(view.id);
       return {
         ...view,
@@ -81,10 +93,10 @@ export class ControlCenter {
         revision: view.events.length,
         scenario: synthetic?.scenario ?? null,
         busy,
-        commandable: synthetic !== undefined,
+        commandable: this.#real ? REAL_ID.test(view.id) : synthetic !== undefined,
       };
     });
-    return { simulated: true, deliveries };
+    return { simulated: this.#real === undefined, deliveries };
   }
 
   /**
@@ -105,6 +117,7 @@ export class ControlCenter {
   }
 
   async start(scenario: ScenarioId): Promise<string> {
+    if (this.#real) throw new DeliveryError('real deliveries are started from the command line (delivery-real start)');
     const id = `SIM-${randomBytes(4).toString('hex')}`;
     this.#worlds.set(id, { world: this.#build(id, scenario), scenario });
     await this.#exclusive(id, () => this.#delivery(id).start());
@@ -157,14 +170,15 @@ export class ControlCenter {
   async #pollOnce(): Promise<void> {
     const watched = (state: string) => state === 'Monitoring' || state === 'MergeReady';
     for (const { id, state } of this.#list()) {
-      const synthetic = this.#open(id);
-      if (!synthetic || !watched(state) || this.#hung.has(id)) continue;
+      const synthetic = this.#real ? undefined : this.#open(id);
+      if (this.#real ? !REAL_ID.test(id) : !synthetic) continue;
+      if (!watched(state) || this.#hung.has(id)) continue;
       await this.#exclusive(
         id,
         async () => {
           const delivery = this.#delivery(id);
           if (!watched(delivery.view().state)) return;
-          synthetic.world.clock.time += SCENARIOS[synthetic.scenario].elapsePerPoll ?? 0;
+          if (synthetic) synthetic.world.clock.time += SCENARIOS[synthetic.scenario].elapsePerPoll ?? 0;
           await this.#withinTimeout(id, delivery.observe());
         },
         false,
@@ -223,6 +237,10 @@ export class ControlCenter {
   }
 
   #delivery(id: string): Delivery {
+    if (this.#real) {
+      if (!REAL_ID.test(id)) throw new DeliveryError(`delivery ${id} was not created by the real composition`);
+      return new Delivery(id, this.#real.projectId, { ...this.#real.ports, store: this.#store, now: Date.now });
+    }
     const synthetic = this.#open(id);
     if (!synthetic) throw new DeliveryError(`delivery ${id} has no synthetic world here`);
     const { clock, ports } = synthetic.world;

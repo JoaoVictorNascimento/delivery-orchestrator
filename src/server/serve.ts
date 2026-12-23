@@ -4,7 +4,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SqliteStore } from '../adapters/sqlite/store.js';
-import { ControlCenter } from './control-center.js';
+import { ControlCenter, type RealBackend } from './control-center.js';
 import { HOST, startServer } from './http.js';
 
 export const DEFAULT_PORT = 4319;
@@ -26,6 +26,8 @@ export interface ServeOptions {
   readonly port?: number;
   readonly webDirectory?: string;
   readonly pollMs?: number;
+  /** Real adapters instead of synthetic worlds. */
+  readonly real?: RealBackend;
 }
 
 export async function serve(options: ServeOptions) {
@@ -40,7 +42,7 @@ export async function serve(options: ServeOptions) {
   }
   const store = new SqliteStore(directory);
   try {
-    const controlCenter = new ControlCenter(directory, store);
+    const controlCenter = new ControlCenter(directory, store, undefined, options.real);
     removeLegacyToken(directory);
     const token = newAccessToken();
     const server = await startServer({ controlCenter, token, webDirectory, port });
