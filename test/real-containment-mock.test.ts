@@ -21,11 +21,11 @@ afterEach(async () => {
 describe('defense in depth around contained()', () => {
   it('refuses an uncontained agent when allowUncontained is not set', async () => {
     answer.value = { agent: {}, checks: [{ name: 'x', command: ['true'] }], contained: false };
-    await expect(lab.compose(lab.agentScenario(), lab.config({ allowUncontained: false }))).rejects.toThrow(/uncontained agent was composed/);
+    await expect(lab.compose(lab.agentScenario(), lab.config({ allowUncontained: false }), { sandboxAvailable: true })).rejects.toThrow(/uncontained agent was composed/);
   });
 
   it('refuses a contained composition in which one check was left without its launcher', async () => {
     answer.value = { agent: {}, checks: [{ name: 'x', command: ['true'] }], contained: true };
-    await expect(lab.compose(lab.agentScenario(), lab.config({ allowUncontained: false }))).rejects.toThrow(/check is not contained/);
+    await expect(lab.compose(lab.agentScenario(), lab.config({ allowUncontained: false }), { sandboxAvailable: true })).rejects.toThrow(/check is not contained/);
   });
 });
