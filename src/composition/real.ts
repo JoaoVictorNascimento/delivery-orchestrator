@@ -8,6 +8,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { contained } from '../adapters/agent/contained.js';
 import { sandboxAvailable } from '../adapters/agent/sandbox.js';
+import { CREDENTIAL_LIKE } from '../adapters/env-names.js';
 import { GitRepository } from '../adapters/git/repository.js';
 import { createLab, readToken, type TokenSource } from '../adapters/gitlab/index.js';
 import { pin } from '../adapters/gitlab/config.js';
@@ -72,6 +73,15 @@ export async function composeReal(config: RealConfig, configFile: string, option
   if (config.enableRealAgent !== true) throw new RealConfigRefused('the real agent is not enabled; nothing was started');
   const env = options.env ?? process.env;
   const warnings: string[] = [];
+
+  // Another process of the same user, a check included, can read this process's whole environment.
+  const exposed = Object.keys(env).filter((name) => env[name] !== undefined && CREDENTIAL_LIKE.test(name)).sort();
+  if (exposed.length > 0) {
+    warnings.push(
+      `credential-like variables are set in this process's environment (${exposed.join(', ')}); a required check can read the whole environment of this process. ` +
+        'Start the command with a minimal one, for example: env -i PATH="$PATH" HOME="$HOME" node dist/cli/real.js ...',
+    );
+  }
 
   // 0. The host is pinned before anything is created or read: a refusal here leaves no trace.
   pin(config.gitlab);

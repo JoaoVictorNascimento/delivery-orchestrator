@@ -191,6 +191,24 @@ describe('the composition refuses unsafe combinations and leaves nothing behind'
     expect(composition.warnings.join(' ')).toMatch(/any process of the same user/);
   });
 
+  it('warns, naming the variables only, when credential-like variables are in the orchestrator environment', async () => {
+    const secret = 'S3CRET-VALUE-0123';
+    const env = { ...lab.env(scenario()), ANTHROPIC_API_KEY: secret, AWS_SESSION: secret, GITHUB_PAT: secret };
+    const composition = await lab.compose(scenario(), lab.config(), { env });
+    const warning = composition.warnings.find((w) => /credential-like variables/.test(w))!;
+    expect(warning).toContain('ANTHROPIC_API_KEY, AWS_SESSION, GITHUB_PAT');
+    expect(warning).toContain('env -i');
+    expect(warning).not.toContain(secret);
+    expect((await lab.compose(scenario())).warnings.join(' ')).not.toMatch(/credential-like/);
+  });
+
+  it('refuses reserved variable names for a check, in any letter case', async () => {
+    const { GitRepository } = await import('../src/adapters/git/repository.js');
+    for (const env of [['http_proxy'], ['https_proxy'], ['no_proxy'], ['Path'], ['node_options'], ['lc_all']]) {
+      expect(() => new GitRepository({ root: lab.root, gitCommonDir: join(lab.root, '.git'), checks: [{ name: 'x', command: ['true'], env }] }), env[0]).toThrow(/cannot be passed through/);
+    }
+  });
+
   it('refuses reserved variable names for a check and for the token variable', () => {
     for (const name of ['PATH', 'HOME', 'LANG', 'TMPDIR', 'NODE_OPTIONS', 'LD_PRELOAD', 'DYLD_INSERT_LIBRARIES', 'HTTPS_PROXY', 'XDG_CONFIG_HOME']) {
       refused(merge(lab.config(), 'repository', { checks: [{ name: 'x', command: ['true'], env: [name] }] }), /cannot be passed to a check/);

@@ -56,6 +56,8 @@ Child processes get an allow-list environment, never a copy of the parent's. `GI
 
 Checks run repository code. This is **not a sandbox**: they can read any file the user can read (including CLI logins, by absolute path) and use the network. Configure only checks you would run yourself.
 
+**Since S6.5:** a check's `env` list may no longer name variables that decide what the check runs or reads (`PATH`, `HOME`, `LANG`, `TMPDIR`, `LC_*`, `NODE_*`, `LD_*`, `DYLD_*`, `XDG_*`, `CLAUDE_CONFIG_DIR`, `*PROXY*`, in any letter case). A `src/cli/local.ts` configuration that listed one of them now fails at start; remove it.
+
 The check list is explicit and must be non-empty, and the CLI refuses a configuration file stored in, or reached through, a working copy or the Git directory of the repository (every symlink hop followed, compared by inode, hard links refused), so repository content cannot weaken it.
 
 ## Process lifetime

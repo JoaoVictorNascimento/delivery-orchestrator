@@ -84,7 +84,7 @@ One configured command runs a real delivery over a real local repository, a lab 
    ```
 
    Cloning over https may ask for a password: do not paste the lab token at that prompt, because Git's credential helper (the macOS keychain, usually) would store it where the sandbox does not hide it. Clone with SSH, a separate read-only credential, or a public/read-only lab project instead.
-4. **Agent login.** Either log in once inside the agent's own home (`HOME=$LAB/agent-home claude`, then exit) or use a limited API key and list `ANTHROPIC_API_KEY` in `passEnv`, exporting it in the shell that runs the command. Do not point `agent.home` at your real home. Get the executable's real path with `readlink -f "$(which claude)"` (or `realpath`).
+4. **Agent login.** Either log in once inside the agent's own home (`HOME=$LAB/agent-home claude`, then exit) or use a limited API key and list `ANTHROPIC_API_KEY` in `passEnv`, exporting it in the shell that runs the command. Prefer the login inside the agent home to `passEnv`: any variable of the process that runs the command can be read by a required check. Do not point `agent.home` at your real home. Get the executable's real path with `readlink -f "$(which claude)"` (or `realpath`).
 5. **Configuration.** Write `$LAB/config.json` (outside the repository, readable only by you: `chmod 600`). Replace every placeholder; paths must be absolute (`~` and `$LAB` are not expanded inside the file):
 
    ```json
@@ -112,13 +112,15 @@ One configured command runs a real delivery over a real local repository, a lab 
    ```bash
    pnpm install && pnpm run build
    chmod 600 $LAB/config.json
-   node dist/cli/real.js start --config $LAB/config.json
+   env -i PATH="$PATH" HOME="$HOME" node dist/cli/real.js start --config $LAB/config.json
    ```
+
+   `env -i` starts the command with a minimal environment, so no cloud, GitHub or API credential of your shell is visible to the checks (the command warns if it finds credential-like variables anyway). Use the same prefix for `serve`. If you must use `passEnv`, export that one variable on the same line (`env -i PATH=... HOME=... ANTHROPIC_API_KEY=... node ...`).
 
    Expected: `Contained by the macOS sandbox.`, a delivery id `REAL-xxxxxxxx`, then `State: AwaitingHuman (waiting for: select-target)`. Then open the control center on the same data (stop it with Ctrl+C when done; `start` and `serve` cannot run at the same time):
 
    ```bash
-   node dist/cli/real.js serve --config $LAB/config.json
+   env -i PATH="$PATH" HOME="$HOME" node dist/cli/real.js serve --config $LAB/config.json
    ```
 
    Open the printed link, choose the target branch `main`, **read the working-copy diff** (`git -C $LAB/repo status` and `git -C $LAB/repo diff`, including new files) and approve it or reject it with feedback. If the delivery shows as interrupted or blocked, read the reason before using Reconcile.

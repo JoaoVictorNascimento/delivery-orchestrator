@@ -62,6 +62,7 @@ The only remote writes remain S5's: a normal push of one revision to one non-pro
 ## Residual risks (honest list)
 
 1. Everything in the S6 list: no containment outside macOS, partial containment on macOS, code the agent writes runs later outside the sandbox, the agent reads whatever the user can read outside the hidden list.
+1a. **The whole environment of the orchestrator is readable by a required check** (same-user process listing, as for the token variable), not only the GitLab token: an `ANTHROPIC_API_KEY` exported for `passEnv`, or any cloud or GitHub credential in the shell, can be read. Mitigations are procedural: the README starts the command with `env -i` and prefers the agent-home login over `passEnv`, and `composeReal` warns at start, naming (never showing) credential-like variables it finds. Nothing prevents it technically.
 2. **Environment-variable token source** (only possible without a sandbox) is visible to same-user processes (above). A leaked project token can push to any non-protected branch and open merge requests in the lab project until it expires; use a short expiry and revoke it.
 3. **Never run against a real GitLab or the real Claude binary.** The REST shapes, the project's protected-branch and approval settings, pipeline evidence and Claude's flags are verified only against fakes. The README procedure is the first real run.
 4. Checks have no network (macOS), so a suite that needs a local server fails; that is deliberate.
