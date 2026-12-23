@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, parse, resolve, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Commit, RepositoryPort, Snapshot } from '../../application/ports.js';
+import { RESERVED_ENV } from '../env-names.js';
 import { DEFAULT_PROTECTED, isUnsafeRemoteConfig, type RemoteTarget, remoteArgs, remoteEnv, scrub } from '../gitlab/remote.js';
 import { clean } from '../gitlab/text.js';
 import { type Check, runCheck } from './checks.js';
@@ -178,6 +179,9 @@ export class GitRepository implements RepositoryPort {
       if (check.env?.some((name) => name.startsWith('GIT_'))) {
         throw new RepositoryRefused(`check ${check.name}: GIT_* variables cannot be passed through`);
       }
+      if (check.env?.some((name) => RESERVED_ENV.test(name))) {
+        throw new RepositoryRefused(`check ${check.name}: variables that decide what the check runs or reads (PATH, HOME, ...) cannot be passed through`);
+      }
     }
     this.#options = options;
     this.#env = options.env ?? process.env;
@@ -187,7 +191,7 @@ export class GitRepository implements RepositoryPort {
 
   /** The identity of the repository containing `directory`, to write a configuration. */
   static async identify(directory: string, env: Env = process.env): Promise<RepositoryIdentity> {
-    const start = realpathSync(directory);
+    const start = realpathSync.native(directory);
     const result = await new GitRunner(env, start).run([
       'rev-parse',
       '--path-format=absolute',
@@ -196,7 +200,7 @@ export class GitRepository implements RepositoryPort {
     ]);
     const [root, gitCommonDir] = result.stdout.split('\n');
     if (result.code !== 0 || !root || !gitCommonDir) throw new RepositoryRefused(`not a working copy: ${directory}`);
-    return { root: realpathSync(root), gitCommonDir: realpathSync(gitCommonDir) };
+    return { root: realpathSync.native(root), gitCommonDir: realpathSync.native(gitCommonDir) };
   }
 
   /**

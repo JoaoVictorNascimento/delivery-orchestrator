@@ -148,13 +148,10 @@ describe('the composition refuses unsafe combinations and leaves nothing behind'
   });
 
   it('refuses a token file that others can read, a symbolic link, and a missing variable', async () => {
-    chmodSync(lab.tokenFile, 0o644);
-    await expect(lab.compose(scenario())).rejects.toThrow(/0600/);
-    chmodSync(lab.tokenFile, 0o600);
     const link = join(lab.dir, 'token-link');
     symlinkSync(lab.tokenFile, link);
     await expect(lab.compose(scenario(), lab.config({ token: { file: link } }))).rejects.toThrow(/cannot be opened/);
-    await expect(lab.compose(scenario(), lab.config({ token: { env: 'LAB_TOKEN_NOT_SET' } }))).rejects.toThrow(/not set/);
+    await expect(lab.compose(scenario(), lab.config({ token: { env: 'LAB_TOKEN_NOT_SET' }, allowUncontained: true }), { sandboxAvailable: false })).rejects.toThrow(/not set/);
   });
 
   it('refuses to start without operating-system containment unless allowUncontained says so (the Linux case)', async () => {
@@ -180,9 +177,79 @@ describe('the composition refuses unsafe combinations and leaves nothing behind'
     ).rejects.toThrow(/cannot be passed to the agent/);
   });
 
-  it('warns that an environment variable is weaker than a hidden token file', async () => {
-    const composition = await lab.compose(scenario(), lab.config({ token: { env: 'LAB_TOKEN' } }), { env: { ...lab.env(scenario()), LAB_TOKEN: TOKEN } });
-    expect(composition.warnings.join(' ')).toMatch(/environment variable/);
+  it('refuses token.env while the sandbox is in use: a check could read it from the process environment', async () => {
+    const config = lab.config({ token: { env: 'LAB_TOKEN' } });
+    const env = { ...lab.env(scenario()), LAB_TOKEN: TOKEN };
+    await expect(lab.compose(scenario(), config, { env, sandboxAvailable: true })).rejects.toThrow(/token\.env is refused/);
+    expect(lab.exists(lab.data)).toBe(false);
+  });
+
+  it('accepts token.env only without a sandbox and with allowUncontained, and warns', async () => {
+    if (CONTAINED) return; // on macOS the sandbox cannot be turned off, so the variable is never accepted
+    const config = lab.config({ token: { env: 'LAB_TOKEN' }, allowUncontained: true });
+    const composition = await lab.compose(scenario(), config, { env: { ...lab.env(scenario()), LAB_TOKEN: TOKEN } });
+    expect(composition.warnings.join(' ')).toMatch(/any process of the same user/);
+  });
+
+  it('refuses reserved variable names for a check and for the token variable', () => {
+    for (const name of ['PATH', 'HOME', 'LANG', 'TMPDIR', 'NODE_OPTIONS', 'LD_PRELOAD', 'DYLD_INSERT_LIBRARIES', 'HTTPS_PROXY', 'XDG_CONFIG_HOME']) {
+      refused(merge(lab.config(), 'repository', { checks: [{ name: 'x', command: ['true'], env: [name] }] }), /cannot be passed to a check/);
+    }
+    refused({ ...lab.config(), token: { env: 'PATH' } }, /token\.env cannot be/);
+    refused({ ...lab.config(), token: { env: 'HOME' } }, /token\.env cannot be/);
+  });
+
+  it('refuses unsafe token files and repository-resident files before creating anything', async () => {
+    chmodSync(lab.tokenFile, 0o644);
+    await expect(lab.compose(scenario())).rejects.toThrow(/0600/);
+    chmodSync(lab.tokenFile, 0o600);
+    expect([lab.data, lab.agentHome, lab.runs].map((path) => lab.exists(path))).toEqual([false, false, false]);
+    // A configuration file reached through a link into the repository, or inside a hidden directory of it.
+    const loaded = lab.load();
+    const inside = join(lab.root, 'delivery.json');
+    lab.write(lab.config(), inside);
+    await expect(composeReal(loaded.config, inside, { env: lab.env(scenario()) })).rejects.toThrow(/outside the repository|outside the working copy/);
+    expect([lab.data, lab.agentHome, lab.runs].map((path) => lab.exists(path))).toEqual([false, false, false]);
+  });
+});
+
+describe('different spellings of the same directory are still inside it', () => {
+  // On a case-insensitive disk (the macOS default) `/A/B` and `/a/b` are one directory.
+  const upper = () => lab.root.toUpperCase();
+  const caseInsensitive = () => upper() !== lab.root && lab.exists(upper());
+
+  it('data directory, agent home and runs directory', async () => {
+    if (!caseInsensitive()) return;
+    const agent = lab.config()['agent'] as object;
+    const cases: [Record<string, unknown>, RegExp][] = [
+      [{ dataDir: join(upper(), 'data') }, /dataDir must be outside/],
+      [{ agent: { ...agent, home: join(upper(), 'home') } }, /agent\.home must be outside/],
+      [{ agent: { ...agent, runsDirectory: join(upper(), 'runs') } }, /agent\.runsDirectory must be outside/],
+      [{ dataDir: join(upper(), '.GIT', 'data') }, /outside the working copy/],
+    ];
+    for (const [override, message] of cases) {
+      await expect(lab.compose(lab.agentScenario(), lab.config(override))).rejects.toThrow(message);
+    }
+    expect(lab.exists(join(lab.root, 'data'))).toBe(false);
+    expect(lab.exists(join(lab.root, 'home'))).toBe(false);
+    expect(lab.exists(join(lab.root, 'runs'))).toBe(false);
+  });
+
+  it('agent executable, in the composition and in the adapter itself', async () => {
+    if (!caseInsensitive()) return;
+    const binary = join(lab.root, 'claude');
+    writeFileSync(binary, '#!/bin/sh\n', { mode: 0o755 });
+    const agent = lab.config()['agent'] as object;
+    await expect(lab.compose(lab.agentScenario(), lab.config({ agent: { ...agent, binary: join(upper(), 'claude') } }))).rejects.toThrow(/agent\.binary must be outside/);
+    // The adapters repeat the check on their own, for callers that do not use the composition.
+    const { ClaudeCodeAgent } = await import('../src/adapters/agent/claude.js');
+    const options = { root: lab.root, runsDirectory: lab.runs, home: lab.agentHome };
+    expect(() => new ClaudeCodeAgent({ ...options, binary: join(upper(), 'claude') })).toThrow(/outside the working copy/);
+    expect(() => new ClaudeCodeAgent({ ...options, binary: process.execPath, home: join(upper(), 'h') })).toThrow(/outside the working copy/);
+    const { contained } = await import('../src/adapters/agent/contained.js');
+    expect(() =>
+      contained({ binary: process.execPath, root: lab.root, runsDirectory: lab.runs, home: lab.agentHome, dataDirectory: join(upper(), 'data'), checks: [], allowUncontained: true }),
+    ).toThrow(/outside the working copy/);
   });
 });
 

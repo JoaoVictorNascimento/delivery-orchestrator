@@ -7,6 +7,7 @@ import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, realpathSync
 import { delimiter, isAbsolute, join, sep } from 'node:path';
 import type { AgentPort } from '../../application/ports.js';
 import type { Finding } from '../../domain/readiness.js';
+import { FORBIDDEN_ENV, RESERVED_ENV } from '../env-names.js';
 import { GitBaseline } from './guard.js';
 import { RunFailure, RunRegistry, type RunRecord, supervise } from './supervisor.js';
 
@@ -48,12 +49,6 @@ export const MAX_FINDINGS = 50;
 export const MAX_SUMMARY = 500;
 const MAX_FEEDBACK = 2000;
 
-/** Variables that change what the child runs, reads or connects through; the adapter decides these. */
-const RESERVED_ENV = /^(HOME|PATH|TMPDIR|LANG|LC_.*|NODE_.*|LD_.*|DYLD_.*|XDG_.*|CLAUDE_CONFIG_DIR)$|PROXY/;
-
-/** Variables that carry orchestrator, Git or remote credentials; never passed, even when asked. */
-const FORBIDDEN_ENV = /^(GIT_|GITLAB|GL_|CI_|DELIVERY|SSH_|GPG_|AWS_|GOOGLE_|AZURE_|NPM_|GH_|GITHUB_)|TOKEN|SECRET|PASSWORD|CREDENTIAL/i;
-
 const READ_TOOLS = 'Read,Grep,Glob';
 const FIX_TOOLS = 'Read,Grep,Glob,Edit,Write';
 const DENIED_TOOLS = 'Bash,WebFetch,WebSearch,Task,NotebookEdit';
@@ -91,13 +86,13 @@ export class ClaudeCodeAgent implements AgentPort {
   #queue: Promise<unknown> = Promise.resolve();
 
   constructor(options: ClaudeAgentOptions) {
-    const root = realpathSync(options.root);
+    const root = realpathSync.native(options.root);
     for (const [name, path] of [['binary', options.binary], ['runs directory', options.runsDirectory], ['home', options.home]] as const) {
       if (!isAbsolute(path)) throw new Error(`the ${name} must be an absolute path`);
     }
     mkdirSync(options.runsDirectory, { recursive: true, mode: 0o700 });
     mkdirSync(options.home, { recursive: true, mode: 0o700 });
-    const real = (path: string) => realpathSync(path);
+    const real = (path: string) => realpathSync.native(path);
     if (inside(real(options.binary), root)) throw new Error('the agent executable must be outside the working copy');
     if (inside(real(options.runsDirectory), root) || inside(real(options.home), root)) {
       throw new Error('the runs directory and the agent home must be outside the working copy');
@@ -113,7 +108,7 @@ export class ClaudeCodeAgent implements AgentPort {
     // Relative PATH entries and entries inside the working copy could plant tools.
     const path = (source['PATH'] ?? '')
       .split(delimiter)
-      .filter((entry) => isAbsolute(entry) && existsSync(entry) && !inside(realpathSync(entry), root))
+      .filter((entry) => isAbsolute(entry) && existsSync(entry) && !inside(realpathSync.native(entry), root))
       .join(delimiter);
     this.#baseEnv = {
       PATH: path,
@@ -204,7 +199,7 @@ export class ClaudeCodeAgent implements AgentPort {
             binary: launch.binary,
             args: launch.args,
             cwd: root,
-            env: { ...this.#baseEnv, TMPDIR: realpathSync(temporary) },
+            env: { ...this.#baseEnv, TMPDIR: realpathSync.native(temporary) },
             label,
             root,
             timeoutMs,

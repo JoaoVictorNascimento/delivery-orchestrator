@@ -5,6 +5,7 @@
  */
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
+import { RESERVED_ENV } from '../adapters/env-names.js';
 import type { Check } from '../adapters/git/checks.js';
 import type { LabConfig } from '../adapters/gitlab/index.js';
 
@@ -96,7 +97,7 @@ function parseChecks(value: unknown, tokenEnv: string | undefined): Check[] {
     }
     const env = check['env'] === undefined ? undefined : strings(check['env'], `${where}.env`);
     for (const name of env ?? []) {
-      if (!ENV_NAME.test(name) || SECRET_KEY.test(name) || /^(GITLAB|GL_|DELIVERY)/.test(name) || name === tokenEnv) {
+      if (!ENV_NAME.test(name) || RESERVED_ENV.test(name) || SECRET_KEY.test(name) || /^(GITLAB|GL_|DELIVERY)/.test(name) || name === tokenEnv) {
         throw new RealConfigRefused(`${where}.env: variable ${name.slice(0, 40)} cannot be passed to a check`);
       }
     }
@@ -127,6 +128,7 @@ export function parseRealConfig(input: unknown): RealConfig {
   if (tokenBlock['env'] !== undefined) {
     const name = text(tokenBlock['env'], 'token.env');
     if (!ENV_NAME.test(name)) throw new RealConfigRefused('token.env must be the NAME of an environment variable, not its value');
+    if (RESERVED_ENV.test(name)) throw new RealConfigRefused('token.env cannot be a variable such as PATH or HOME');
     token = { env: name };
   } else {
     token = { file: absolute(tokenBlock['file'], 'token.file') };

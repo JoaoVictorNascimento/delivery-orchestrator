@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SqliteStore } from '../src/adapters/sqlite/store.js';
 import type { Delivery } from '../src/application/orchestrator.js';
-import type { RepositoryPort } from '../src/application/ports.js';
+import type { DeliveryStore, RepositoryPort } from '../src/application/ports.js';
 import { type Composition, openRealDelivery } from '../src/composition/real.js';
 import { REAL_ID } from '../src/server/control-center.js';
 import { Lab, TOKEN } from './real-helpers.js';
@@ -66,6 +66,22 @@ async function toApproval(delivery: Delivery) {
   expect(delivery.view().pendingRequest?.kind).toBe('select-target');
   await delivery.selectTarget(delivery.view().pendingRequest!.id, 'main');
   expect(delivery.view().pendingRequest?.kind).toBe('validate-correction');
+}
+
+/**
+ * Stands in for a process that is killed (SIGKILL): once `dies()` is called nothing more is
+ * saved, so the stored record is whatever was saved before the effect, not a tidy Blocked one.
+ */
+class DyingStore implements DeliveryStore {
+  #dead = false;
+  constructor(readonly inner: SqliteStore) {}
+  dies = () => void (this.#dead = true);
+  load = (id: string) => this.inner.load(id);
+  list = () => this.inner.list();
+  save(id: string, expectedVersion: number, record: unknown): number {
+    if (this.#dead) throw new Error('process is dead');
+    return this.inner.save(id, expectedVersion, record);
+  }
 }
 
 describe('a real delivery end to end', () => {
@@ -181,4 +197,76 @@ describe('a real delivery end to end', () => {
     for (const file of lab.files().filter((f) => f !== lab.tokenFile)) expect(lab.read(file), file).not.toContain(wrong);
     expect(lab.fake.branchHead('feature/lab')).toBeUndefined();
   });
+
+  for (const effect of ['push', 'createMergeRequest'] as const) {
+    it(`killed right after the ${effect === 'push' ? 'push' : 'merge request was created'}, with the record still Active: reconciling yields one commit, one remote branch, one merge request`, async () => {
+      const scenario = lab.agentScenario();
+      const sqlite = new SqliteStore(lab.data);
+      const dying = new DyingStore(sqlite);
+      const real = await lab.compose(scenario);
+      const doomed: Composition = {
+        ...real,
+        ports: {
+          ...real.ports,
+          repository: {
+            ...bind(real.ports.repository),
+            push: async (request) => {
+              await real.ports.repository.push(request);
+              if (effect === 'push') {
+                dying.dies();
+                throw new Error('killed');
+              }
+            },
+          },
+          gitlab: {
+            ...bindGitLab(real.ports.gitlab),
+            createMergeRequest: async (request) => {
+              const created = await real.ports.gitlab.createMergeRequest(request);
+              dying.dies();
+              throw new Error('killed');
+              return created;
+            },
+          },
+        },
+      };
+      const first = openRealDelivery(doomed, dying);
+      await toApproval(first);
+      await expect(first.approve(first.view().pendingRequest!.id)).rejects.toThrow();
+      const committed = lab.head();
+      expect(lab.fake.branchHead('feature/lab')).toBe(committed); // the remote effect happened
+      expect(lab.fake.mrs).toHaveLength(effect === 'push' ? 0 : 1);
+
+      // The record on disk was never told: it is still Active, mid-step, not Blocked.
+      sqlite.close();
+      const reopened = new SqliteStore(lab.data);
+      const delivery = openRealDelivery(await lab.compose(scenario), reopened, first.id);
+      expect(delivery.view().state).toBe('Active');
+      expect(delivery.view().interrupted).toBe(true);
+      await delivery.reconcile();
+      expect(delivery.view().state).toBe('Monitoring');
+      expect(lab.head()).toBe(committed);
+      expect(lab.git('rev-list', '--count', 'main..HEAD')).toBe('1');
+      expect(lab.fake.branches().filter((b) => b === 'feature/lab')).toHaveLength(1);
+      expect(lab.fake.mrs).toHaveLength(1);
+      expect(delivery.view().mergeRequest?.iid).toBe(lab.fake.mrs[0]!.iid);
+      reopened.close();
+    });
+  }
+});
+
+const bind = (real: RepositoryPort): RepositoryPort => ({
+  id: real.id,
+  inspect: () => real.inspect(),
+  runChecks: () => real.runChecks(),
+  commit: (authorized) => real.commit(authorized),
+  head: () => real.head(),
+  remoteHead: (branch) => real.remoteHead(branch),
+  remoteContains: (branch, revision) => real.remoteContains(branch, revision),
+  push: (request) => real.push(request),
+});
+const bindGitLab = (real: Composition['ports']['gitlab']): Composition['ports']['gitlab'] => ({
+  listBranches: () => real.listBranches(),
+  findMergeRequest: (request) => real.findMergeRequest(request),
+  createMergeRequest: (request) => real.createMergeRequest(request),
+  getEvidence: (mr) => real.getEvidence(mr),
 });

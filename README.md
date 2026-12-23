@@ -83,6 +83,7 @@ One configured command runs a real delivery over a real local repository, a lab 
    node dist/cli/local.js identify $LAB/repo   # prints the canonical root to put in the configuration
    ```
 
+   Cloning over https may ask for a password: do not paste the lab token at that prompt, because Git's credential helper (the macOS keychain, usually) would store it where the sandbox does not hide it. Clone with SSH, a separate read-only credential, or a public/read-only lab project instead.
 4. **Agent login.** Either log in once inside the agent's own home (`HOME=$LAB/agent-home claude`, then exit) or use a limited API key and list `ANTHROPIC_API_KEY` in `passEnv`, exporting it in the shell that runs the command. Do not point `agent.home` at your real home. Get the executable's real path with `readlink -f "$(which claude)"` (or `realpath`).
 5. **Configuration.** Write `$LAB/config.json` (outside the repository, readable only by you: `chmod 600`). Replace every placeholder; paths must be absolute (`~` and `$LAB` are not expanded inside the file):
 
@@ -105,7 +106,7 @@ One configured command runs a real delivery over a real local repository, a lab 
    }
    ```
 
-   The token is never part of this file (a file that contains one is refused). `token` may instead be `{ "env": "LAB_GITLAB_TOKEN" }`; a file is safer because the sandbox hides it from the agent and the checks. Add `"approvalsResetOnPush": true` only if the project removes approvals on push. Drop `passEnv` if you logged in inside the agent home. The checks run with **no network** in the sandbox.
+   The token is never part of this file (a file that contains one is refused). The token must be a `token.file`: a `token.env` variable is refused on macOS because a check could read it from the process environment. Add `"approvalsResetOnPush": true` only if the project removes approvals on push. Drop `passEnv` if you logged in inside the agent home. The checks run with **no network** in the sandbox.
 6. **Run once.**
 
    ```bash
@@ -123,7 +124,7 @@ One configured command runs a real delivery over a real local repository, a lab 
    Open the printed link, choose the target branch `main`, **read the working-copy diff** (`git -C $LAB/repo status` and `git -C $LAB/repo diff`, including new files) and approve it or reject it with feedback. If the delivery shows as interrupted or blocked, read the reason before using Reconcile.
 7. **What to check.**
    - The branch `feature/lab-1` exists in the lab project with exactly one new commit holding the approved change; `main` is unchanged; one merge request is open (not merged) from `feature/lab-1` to `main`.
-   - The token appears nowhere: `grep -r "$(cat $LAB/token)" $LAB --exclude=token` finds nothing, and neither does the terminal output.
+   - The token appears nowhere. Do not put it on a command line (it would be visible in the process list); search with a pattern file: `grep -rF -f $LAB/token $LAB --exclude=token` finds nothing, and neither does the terminal output.
    - The agent changed only repository files (`.git` untouched, nothing in `$LAB/agent-home/.claude/settings*.json`), and no stray process remains (`pgrep -fl claude`).
    - Crash recovery: start a second delivery with `start`, `kill -9` the node process while the agent runs, then run `serve` and use **Reconcile**. The agent is gone within about two seconds, and there is no second commit, branch or merge request.
    - Record the `claude --version`, every flag or login error, and any GitLab answer the adapter rejected; each is a finding, not something to work around by disabling a gate.

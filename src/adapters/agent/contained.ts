@@ -28,8 +28,8 @@ export function contained(options: ContainedOptions): { agent: ClaudeCodeAgent; 
   const { dataDirectory, checks, deniedLocalPorts = [], allowUncontained = false, developerHome = homedir(), hiddenPaths = [], ...agent } = options;
   if (!isAbsolute(dataDirectory)) throw new Error('the data directory must be an absolute path');
   mkdirSync(dataDirectory, { recursive: true, mode: 0o700 });
-  const root = realpathSync(agent.root);
-  const data = realpathSync(dataDirectory);
+  const root = realpathSync.native(agent.root);
+  const data = realpathSync.native(dataDirectory);
   if (data === root || data.startsWith(root + sep)) throw new Error('the data directory must be outside the working copy');
   mkdirSync(temporaryDirectory(agent.runsDirectory), { recursive: true, mode: 0o700 });
   mkdirSync(agent.home, { recursive: true, mode: 0o700 });
@@ -44,7 +44,7 @@ export function contained(options: ContainedOptions): { agent: ClaudeCodeAgent; 
     return { agent: new ClaudeCodeAgent(agent), checks, contained: false };
   }
 
-  const hidden = [data, ...hiddenPaths.map((path) => realpathSync(path)), ...developerSecrets(developerHome, [root, agent.home, agent.binary, agent.runsDirectory])];
+  const hidden = [data, ...hiddenPaths.map((path) => realpathSync.native(path)), ...developerSecrets(developerHome, [root, agent.home, agent.binary, agent.runsDirectory])];
   const agentPolicy: SandboxPolicy = {
     root,
     writable: [agent.home, temporaryDirectory(agent.runsDirectory)],
@@ -61,7 +61,7 @@ export function contained(options: ContainedOptions): { agent: ClaudeCodeAgent; 
         sandboxed({
           root: context.root,
           writable: [context.home],
-          hidden: [...hidden, realpathSync(agent.home), realpathSync(agent.runsDirectory)],
+          hidden: [...hidden, realpathSync.native(agent.home), realpathSync.native(agent.runsDirectory)],
           network: 'none',
         })(binary, args),
     })),

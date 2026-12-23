@@ -7,8 +7,9 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { contained } from '../adapters/agent/contained.js';
+import { sandboxAvailable } from '../adapters/agent/sandbox.js';
 import { GitRepository } from '../adapters/git/repository.js';
-import { createLab, type TokenSource } from '../adapters/gitlab/index.js';
+import { createLab, readToken, type TokenSource } from '../adapters/gitlab/index.js';
 import { pin } from '../adapters/gitlab/config.js';
 import type { Ports } from '../application/ports.js';
 import { Delivery } from '../application/orchestrator.js';
@@ -50,7 +51,7 @@ function resolveFuture(path: string): string {
     rest.unshift(current.slice(parent.length + 1));
     current = parent;
   }
-  return join(realpathSync(current), ...rest);
+  return join(realpathSync.native(current), ...rest);
 }
 
 function refuseInside(name: string, path: string, forbidden: readonly string[]): void {
@@ -78,7 +79,7 @@ export async function composeReal(config: RealConfig, configFile: string, option
   // 1. Which repository: the canonical identity, and the configured path must be its top level.
   if (!existsSync(config.repository.path)) throw new RealConfigRefused('repository.path does not exist');
   const identity = await GitRepository.identify(config.repository.path, env);
-  if (realpathSync(config.repository.path) !== identity.root) {
+  if (realpathSync.native(config.repository.path) !== identity.root) {
     throw new RealConfigRefused('repository.path must be the top level of the working copy');
   }
 
@@ -89,6 +90,7 @@ export async function composeReal(config: RealConfig, configFile: string, option
     ['dataDir', config.dataDir],
     ['agent.home', config.agent.home],
     ['agent.runsDirectory', config.agent.runsDirectory],
+    ['agent.binary', config.agent.binary],
     ['the configuration file', configFile],
     ...(tokenFile ? ([['token.file', tokenFile]] as [string, string][]) : []),
   ];
@@ -100,17 +102,27 @@ export async function composeReal(config: RealConfig, configFile: string, option
   ]);
 
   // 3. The token. A file is hidden from the agent and the checks, since reading is otherwise allowed.
+  //    An environment variable cannot be hidden: another process of the same user can read it
+  //    (sysctl KERN_PROCARGS2 on macOS, /proc/<pid>/environ on Linux), and a check runs arbitrary programs.
+  const sandbox = options.sandboxAvailable ?? sandboxAvailable();
   const tokenSource: TokenSource = tokenFile ? { kind: 'file', path: tokenFile } : { kind: 'env', name: (config.token as { env: string }).env, env };
   if ('env' in config.token) {
-    warnings.push(
-      `the token is read from ${config.token.env}; a process of the same user can see an environment variable of this process. ` +
-        'A 0600 token file is hidden from the agent and the checks and is preferred',
-    );
+    if (sandbox) {
+      throw new RealConfigRefused(
+        `token.env is refused while the sandbox is in use: the token in ${config.token.env} is readable from the environment of this process by the agent's checks. Use token.file (mode 0600)`,
+      );
+    }
+    warnings.push(`the token is read from ${config.token.env}; any process of the same user can read it. Prefer a 0600 token file`);
   }
+  readToken(tokenSource); // an unreadable or unsafe token source refuses now, before anything is created
+
+  // 3b. The configuration and the token file are not in the repository (Git's own identity: links, moved worktrees).
+  const probe = new GitRepository({ ...identity, checks: config.repository.checks, env });
+  if (await probe.contains(configFile)) throw new RealConfigRefused('the configuration file must be outside the repository');
+  if (tokenFile && (await probe.contains(tokenFile))) throw new RealConfigRefused('token.file must be outside the repository');
 
   // 4. Containment of the agent and of the checks that run its code. Refuses without a sandbox unless accepted.
-  const sandbox = options.sandboxAvailable;
-  if (sandbox === false && !config.allowUncontained) {
+  if (!sandbox && !config.allowUncontained) {
     throw new RealConfigRefused(
       'no operating-system sandbox here: the agent and the checks could write the delivery database. Set allowUncontained only if that is acceptable',
     );
@@ -149,9 +161,6 @@ export async function composeReal(config: RealConfig, configFile: string, option
     env,
     checkOutput: options.checkOutput ?? 'ignore',
   });
-  // The configuration decides which checks are required; the repository must not be able to change it.
-  if (await repository.contains(configFile)) throw new RealConfigRefused('the configuration file must be outside the repository');
-  if (tokenFile && (await repository.contains(tokenFile))) throw new RealConfigRefused('token.file must be outside the repository');
 
   return {
     projectId: config.gitlab.project,
