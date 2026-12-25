@@ -6,7 +6,7 @@
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { contained, type ContainedOptions } from '../adapters/agent/contained.js';
-import { parseFindings } from '../adapters/agent/claude.js';
+import { parseFindings } from '../adapters/agent/answer.js';
 import { GitRepository, type RepositoryIdentity } from '../adapters/git/repository.js';
 
 const USAGE = `Usage: node dist/cli/agent.js review|fix|validate --config <file> [--findings <file>]
@@ -40,7 +40,7 @@ async function main(): Promise<void> {
 
   await composed.agent.verifyIntegrity();
   if (command === 'review') {
-    const findings = await composed.agent.review();
+    const { findings } = await composed.agent.review();
     writeFileSync(values.findings!, JSON.stringify({ findings }, null, 2), { mode: 0o600 });
     console.log(JSON.stringify(findings, null, 2));
   } else if (command === 'fix') {

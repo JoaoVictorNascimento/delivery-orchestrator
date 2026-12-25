@@ -36,9 +36,50 @@ export interface RepositoryPort {
   push(request: { revision: string; sourceBranch: string; target: string }): Promise<void>;
 }
 
+/** Usage as the provider reported it, reduced to common fields. A field the provider did not report is null, never 0. */
+export interface NormalizedUsage {
+  readonly inputTokens: number | null;
+  readonly outputTokens: number | null;
+  readonly cacheReadTokens: number | null;
+  readonly cacheWriteTokens: number | null;
+  readonly costUsd: number | null;
+}
+
+/** What one agent run was and cost (S7.0). Written by the adapter, never by the agent. */
+export interface AgentExecution {
+  readonly provider: string;
+  /** null: the adapter did not learn the version. */
+  readonly version: string | null;
+  /** null: no model was named or reported. */
+  readonly model: string | null;
+  readonly startedAt: number;
+  readonly finishedAt: number;
+  readonly durationMs: number;
+  readonly outcome: 'completed' | 'failed';
+  /** The provider's own usage object, bounded; null when it reported none. */
+  readonly rawUsage: unknown;
+  /** null when the provider reported no usage at all. */
+  readonly usage: NormalizedUsage | null;
+}
+
+/** The execution an adapter attached to the error of a failed run, if it got far enough to measure one. */
+export function executionOf(error: unknown): AgentExecution | undefined {
+  const execution = typeof error === 'object' && error !== null ? (error as { execution?: unknown }).execution : undefined;
+  return typeof execution === 'object' && execution !== null && typeof (execution as AgentExecution).provider === 'string' ? (execution as AgentExecution) : undefined;
+}
+
+export interface AgentReview {
+  readonly findings: readonly Finding[];
+  readonly execution: AgentExecution;
+}
+
+export interface AgentFix {
+  readonly execution: AgentExecution;
+}
+
 export interface AgentPort {
-  review(): Promise<readonly Finding[]>;
-  fix(findings: readonly Finding[], feedback?: string): Promise<void>;
+  review(): Promise<AgentReview>;
+  fix(findings: readonly Finding[], feedback?: string): Promise<AgentFix>;
   /**
    * Rejects while an earlier agent run has left something that must not be acted
    * on. Asked before every step, so that a delivery stays blocked.

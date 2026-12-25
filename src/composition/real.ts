@@ -138,6 +138,7 @@ export async function composeReal(config: RealConfig, configFile: string, option
     );
   }
   const composed = contained({
+    provider: config.agent.provider,
     binary: config.agent.binary,
     root: identity.root,
     runsDirectory: config.agent.runsDirectory,

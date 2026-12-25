@@ -7,6 +7,7 @@ import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } fro
 import { isAbsolute } from 'node:path';
 import { RESERVED_ENV } from '../adapters/env-names.js';
 import type { Check } from '../adapters/git/checks.js';
+import { checkProvider, DEFAULT_PROVIDER } from '../adapters/agent/provider.js';
 import type { LabConfig } from '../adapters/gitlab/index.js';
 
 export class RealConfigRefused extends Error {}
@@ -20,6 +21,8 @@ export interface RealConfig {
   /** Database and records of the orchestrator. Outside the working copy. */
   readonly dataDir: string;
   readonly agent: {
+    /** The `agent.provider` key; `claude` when absent. */
+    readonly provider: string;
     readonly binary: string;
     readonly home: string;
     readonly runsDirectory: string;
@@ -147,7 +150,15 @@ export function parseRealConfig(input: unknown): RealConfig {
     throw new RealConfigRefused('gitlab.timeoutMs must be a positive integer');
   }
   const agent = object(root['agent'], 'agent');
-  only(agent, ['binary', 'home', 'runsDirectory', 'model', 'passEnv'], 'agent');
+  only(agent, ['provider', 'binary', 'home', 'runsDirectory', 'model', 'passEnv'], 'agent');
+  let provider: string = DEFAULT_PROVIDER;
+  if (agent['provider'] !== undefined) {
+    try {
+      provider = checkProvider(agent['provider']);
+    } catch (error) {
+      throw new RealConfigRefused((error as Error).message);
+    }
+  }
   const passEnv = agent['passEnv'] === undefined ? undefined : strings(agent['passEnv'], 'agent.passEnv');
   if (passEnv?.includes((token as { env?: string }).env ?? '')) throw new RealConfigRefused('agent.passEnv cannot include the token variable');
   const ports = root['deniedLocalPorts'];
@@ -174,6 +185,7 @@ export function parseRealConfig(input: unknown): RealConfig {
     token,
     dataDir: absolute(root['dataDir'], 'dataDir'),
     agent: {
+      provider: provider,
       binary: absolute(agent['binary'], 'agent.binary'),
       home: absolute(agent['home'], 'agent.home'),
       runsDirectory: absolute(agent['runsDirectory'], 'agent.runsDirectory'),

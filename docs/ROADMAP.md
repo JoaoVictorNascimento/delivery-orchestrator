@@ -36,8 +36,18 @@ Approved on 2026-12-11; see the [acceleration plan](ACCELERATION_PLAN.md). Slice
 | S4 | Real local Git, after the safety gate | Merged on 2026-12-14 |
 | S5 | GitLab laboratory | Merged on 2026-12-16; not yet run against a real GitLab |
 | S6 | One real agent | Merged on 2026-12-16 |
-| S6.5 | Integration: one configured command runs a real delivery over a real local repository, GitLab project and agent | Implemented on its branch; awaiting owner review; not yet run against a real GitLab or the real Claude binary |
-| S7 | Remaining P0 | Not authorized |
+| S6.5 | Integration: one configured command runs a real delivery over a real local repository, GitLab project and agent | Merged on 2026-12-23; not yet run against a real GitLab or the real Claude binary |
+| S7 | Remaining P0, split into the rows below | Authorized; in progress |
+| S7.0 | Shared contracts: sandbox login paths, execution record, finding fields, `agent.provider`, schema v2, screen DTOs and locale files | Implemented on its branch; awaiting owner review |
+| S7a | History, usage and report | Not started |
+| S7b | Findings and CI diagnosis | Not started |
+| S7c | Client commands and projects | Not started |
+| S7d | PT-BR | Not started |
+| S7e | Screens | Not started |
+| S7f | Learning | Not started |
+| S7g | Codex provider | Not started |
+| S7h | Cursor provider | Not started |
+| S7i | Granular commits | Not started |
 
 ## Release progression and priorities
 

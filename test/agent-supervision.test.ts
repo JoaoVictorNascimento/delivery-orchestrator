@@ -83,7 +83,7 @@ describe('the orchestrator is killed without warning', () => {
     await until(() => !alive(orchestrator.pid));
 
     const next = box.agent([{ do: 'print', text: { findings: [] } }]);
-    expect(await next.review()).toEqual([]);
+    expect((await next.review()).findings).toEqual([]);
     expect(alive(agent)).toBe(false);
     expect(new RunRegistry(join(box.runs, 'records')).list().map((r) => r.state).sort()).toEqual(['finished', 'killed-after-restart']);
   });
@@ -109,7 +109,7 @@ describe('the orchestrator is killed without warning', () => {
     writeFileSync(join(box.runs, 'records', 'fedcba9876543210.json'), JSON.stringify({ runId: 'x', pid: 1, identity: '', state: 'running' }));
     writeFileSync(join(box.runs, 'records', 'notes.txt'), 'pid 1');
     const agent = box.agent([{ do: 'print', text: { findings: [] } }]);
-    expect(await agent.review()).toEqual([]); // pid 1 was never signalled
+    expect((await agent.review()).findings).toEqual([]); // pid 1 was never signalled
   });
 });
 

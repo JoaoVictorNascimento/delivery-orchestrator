@@ -427,8 +427,8 @@ describe('live state (AC-11)', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     await shutdown();
     const db = new DatabaseSync(join(directory, 'deliveries.sqlite'));
-    db.prepare('INSERT INTO deliveries VALUES (?, ?, ?)').run('BAD-schema', 1, '{"schema":2}');
-    db.prepare('INSERT INTO deliveries VALUES (?, ?, ?)').run('BAD-json', 1, '{not json');
+    db.prepare('INSERT INTO deliveries (id, version, record) VALUES (?, ?, ?)').run('BAD-schema', 1, '{"schema":99}');
+    db.prepare('INSERT INTO deliveries (id, version, record) VALUES (?, ?, ?)').run('BAD-json', 1, '{not json');
     db.close();
     await boot();
     try {

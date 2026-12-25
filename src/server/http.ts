@@ -10,6 +10,7 @@ import Fastify, { type FastifyReply } from 'fastify';
 import { SCENARIO_IDS, type ScenarioId } from '../adapters/fake/scenarios.js';
 import { DeliveryError } from '../domain/delivery.js';
 import { type ApiError, type Command, FEEDBACK_MAX_LENGTH } from './api.js';
+import { registerScreens } from './routes/index.js';
 import { type ControlCenter, UnknownDelivery } from './control-center.js';
 
 export const HOST = '127.0.0.1';
@@ -147,6 +148,7 @@ export async function startServer(options: ServerOptions) {
       });
 
       api.get('/snapshot', async () => controlCenter.snapshot());
+      registerScreens(api);
 
       /** Each connection starts with the full state, so reconnecting recovers everything. */
       api.get('/events', (request, reply) => {

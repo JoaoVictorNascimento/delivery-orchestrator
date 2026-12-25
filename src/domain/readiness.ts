@@ -1,7 +1,22 @@
 /** Merge readiness (INV-15, 19, 20, 37, 38, 39). Anything unknown blocks. */
+export type FindingSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info';
+export type FindingSource = 'agent-review' | 'ci' | 'merge-request' | 'human';
+export type FindingDisposition = 'open' | 'fixed' | 'dismissed' | 'deferred';
+
+/**
+ * Every field after `summary` is optional (S7.0): records and answers written
+ * before it exist without them, and an absent field means unknown, not a default.
+ */
 export interface Finding {
   readonly id: string;
   readonly summary: string;
+  readonly severity?: FindingSeverity;
+  /** Path relative to the working copy. */
+  readonly file?: string;
+  /** 1-based line in `file`. */
+  readonly line?: number;
+  readonly source?: FindingSource;
+  readonly disposition?: FindingDisposition;
 }
 
 export interface CiJob {
