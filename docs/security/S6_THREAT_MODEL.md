@@ -32,6 +32,8 @@ A check suite that needs a local server will fail under `network: none`; that is
 
 Settings that travel with the repository (`.claude/settings*.json`, hooks) are **not loaded** (`--setting-sources user`). In the agent home, `settings.json`, `settings.local.json`, `CLAUDE.md`, `hooks/`, `commands/`, `agents/`, `skills/` and `plugins/` are created up front and are read-only in the sandbox, so a run cannot change what the next one does. Files the CLI keeps at the top of its home (such as `.claude.json`) stay writable.
 
+**Other agents' logins (S7.0).** The hidden list originally covered `~/.claude` but not the logins of other coding agents, so the Claude agent and the checks could read them. It now also hides `~/.codex`, `~/.cursor`, `~/.gemini`, `~/.config/opencode`, `~/.config/github-copilot`, `~/.config/glab-cli`, `~/.kube`, `~/.azure`, `~/.pypirc`, `~/.cargo/credentials.toml` and the Cursor, VS Code and Codex folders under `Library/Application Support`. A path that holds the agent's own home or binary is never hidden. `test/agent-sandbox-logins.test.ts` shows the sandboxed child getting `EPERM` for a file under each. The list is still a list: a login stored elsewhere is not covered.
+
 ### What the sandbox does not restrict
 
 - **Reading** anything outside the hidden list: other projects, other credential stores, any file the user can read.

@@ -93,6 +93,10 @@ const SECRETS = [
   'Library/Keychains', 'Library/Cookies', 'Library/Safari', 'Library/Containers', 'Library/Group Containers',
   'Library/Application Support/Google', 'Library/Application Support/Firefox', 'Library/Application Support/BraveSoftware',
   'Library/Application Support/Microsoft Edge', 'Library/Application Support/Arc', 'Library/Application Support/Claude',
+  // Logins of other coding agents and tools (S7.0). Each is skipped when it is the agent's own home or binary.
+  '.codex', '.cursor', '.gemini', '.config/opencode', '.config/github-copilot', '.config/glab-cli',
+  '.kube', '.azure', '.pypirc', '.cargo/credentials.toml',
+  'Library/Application Support/Cursor', 'Library/Application Support/Code', 'Library/Application Support/Codex',
 ];
 
 /** The existing ones, leaving out any that holds something the contained process needs. */
