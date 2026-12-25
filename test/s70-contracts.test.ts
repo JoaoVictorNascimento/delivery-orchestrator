@@ -11,7 +11,7 @@ import { fixPrompt, reviewPrompt } from '../src/adapters/agent/prompt.js';
 import { AGENT_PROVIDERS, createAgent } from '../src/adapters/agent/provider.js';
 import { createFakeWorld, MemoryStore, passing } from '../src/adapters/fake/fakes.js';
 import { SqliteStore } from '../src/adapters/sqlite/store.js';
-import { Delivery } from '../src/application/orchestrator.js';
+import { Delivery, MAX_EXECUTIONS, readRecord } from '../src/application/orchestrator.js';
 import { parseRealConfig, RealConfigRefused } from '../src/composition/config.js';
 import { evaluateReadiness, type Finding } from '../src/domain/readiness.js';
 import { ControlCenter } from '../src/server/control-center.js';
@@ -59,6 +59,22 @@ describe('execution record', () => {
     expect((failure as AgentFailure).execution).toMatchObject({ outcome: 'failed', provider: 'claude', usage: null });
   });
 
+  it('cleans the model and keeps only bounded primitives of the raw usage', () => {
+    const parsed = parseClaudeUsage(
+      JSON.stringify({
+        modelUsage: { ['m\u0007odel' + 'x'.repeat(300)]: {} },
+        usage: { input_tokens: 1, note: 'a\u0000b'.repeat(80), nested: { deep: 1 }, list: [1], ['k'.repeat(100)]: 2 },
+      }),
+    );
+    expect(parsed.model).toHaveLength(100);
+    expect(parsed.model).not.toMatch(/\u0007/);
+    const raw = parsed.rawUsage as Record<string, unknown>;
+    expect(Object.keys(raw)).toEqual(['input_tokens', 'note', 'k'.repeat(40)]);
+    expect(String(raw['note'])).not.toMatch(/\u0000/);
+    expect(String(raw['note']).length).toBeLessThanOrEqual(100);
+    expect(parseClaudeUsage(JSON.stringify({ usage: Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`k${i}`, 'v'.repeat(100)])) })).rawUsage).toBeNull();
+  });
+
   it('parses usage defensively: malformed values are null', () => {
     expect(parseClaudeUsage('not json')).toEqual({ model: null, rawUsage: null, usage: null });
     expect(parseClaudeUsage('[]').usage).toBeNull();
@@ -75,6 +91,57 @@ describe('execution record', () => {
     const stored = world.ports.store.load('D-1')!.record as { schema: number; executions: { kind: string; execution: { provider: string } }[] };
     expect(stored.schema).toBe(2);
     expect(stored.executions.map((entry) => [entry.kind, entry.execution.provider])).toEqual([['review', 'fake'], ['fix', 'fake']]);
+  });
+});
+
+describe('failed runs and the cap', () => {
+  const failing = (world: ReturnType<typeof createFakeWorld>, calls: { review?: unknown; fix?: unknown }) => {
+    const execution = { provider: 'fake', version: null, model: null, startedAt: 1, finishedAt: 2, durationMs: 1, outcome: 'failed', rawUsage: null, usage: null };
+    if (calls.review) world.agent.review = async () => { throw Object.assign(new Error('timed out'), { execution }); };
+    if (calls.fix) world.agent.fix = async () => { throw Object.assign(new Error('exit 3'), { execution }); };
+  };
+
+  it('a failed review is recorded with the block', async () => {
+    const world = createFakeWorld(new MemoryStore());
+    failing(world, { review: true });
+    const delivery = new Delivery('D-1', 'P-1', world.ports);
+    await expect(delivery.start()).rejects.toThrow('timed out');
+    const stored = world.ports.store.load('D-1')!.record as { state: string; executions: { kind: string; execution: { outcome: string } }[] };
+    expect(stored.state).toBe('Blocked');
+    expect(stored.executions.map((e) => [e.kind, e.execution.outcome])).toEqual([['review', 'failed']]);
+  });
+
+  it('a failed fix is recorded after the successful review', async () => {
+    const world = createFakeWorld(new MemoryStore());
+    world.agent.initialFindings = [{ id: 'F', summary: 's' }];
+    failing(world, { fix: true });
+    await expect(new Delivery('D-1', 'P-1', world.ports).start()).rejects.toThrow('exit 3');
+    const stored = world.ports.store.load('D-1')!.record as { executions: { kind: string; execution: { outcome: string } }[] };
+    expect(stored.executions.map((e) => [e.kind, e.execution.outcome])).toEqual([['review', 'completed'], ['fix', 'failed']]);
+  });
+
+  it('an error without an execution adds nothing', async () => {
+    const world = createFakeWorld(new MemoryStore());
+    world.agent.review = async () => { throw new Error('plain'); };
+    await expect(new Delivery('D-1', 'P-1', world.ports).start()).rejects.toThrow('plain');
+    expect((world.ports.store.load('D-1')!.record as { executions: unknown[] }).executions).toEqual([]);
+  });
+
+  it('counts what the cap drops, and old records start at zero', async () => {
+    const store = new MemoryStore();
+    const world = createFakeWorld(store);
+    const delivery = new Delivery('D-1', 'P-1', world.ports);
+    await delivery.start();
+    const record = store.load('D-1')!;
+    const full = { ...(record.record as object), executions: Array.from({ length: MAX_EXECUTIONS }, () => ({ at: 0, kind: 'fix', cycle: 0, execution: {} })), executionsDropped: 5 };
+    store.save('D-1', record.version, full);
+    world.agent.initialFindings = [{ id: 'F', summary: 's' }];
+    const again = new Delivery('D-2', 'P-1', world.ports);
+    await again.start();
+    expect((store.load('D-2')!.record as { executionsDropped: number }).executionsDropped).toBe(0);
+    expect(readRecord('D-1', { ...(record.record as object), executionsDropped: undefined }).executionsDropped).toBe(0);
+    expect(readRecord('D-1', { ...(record.record as object), schema: 1 }).executionsDropped).toBe(0);
+    expect(readRecord('D-1', full).executionsDropped).toBe(5);
   });
 });
 

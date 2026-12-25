@@ -42,12 +42,27 @@ export function parseFindings(stdout: string): readonly Finding[] {
   });
 }
 
-const MAX_RAW_USAGE_BYTES = 8 * 1024;
+const MAX_RAW_USAGE_BYTES = 2048;
+const MAX_RAW_KEYS = 20;
 const count = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null);
+
+/** Only top-level primitives survive, with cleaned, bounded keys and strings: the provider's words are untrusted. */
+function boundedRaw(raw: Record<string, unknown> | undefined): Record<string, string | number | boolean> | null {
+  if (!raw) return null;
+  const out: Record<string, string | number | boolean> = {};
+  for (const [key, value] of Object.entries(raw).slice(0, MAX_RAW_KEYS)) {
+    const name = clean(key, 40);
+    if (typeof value === 'number' && Number.isFinite(value)) out[name] = value;
+    else if (typeof value === 'boolean') out[name] = value;
+    else if (typeof value === 'string') out[name] = clean(value, 100);
+  }
+  return JSON.stringify(out).length <= MAX_RAW_USAGE_BYTES ? out : null;
+}
 
 /**
  * What the Claude Code JSON answer says about usage and model. Never throws and
- * never invents: a missing or malformed answer gives nulls, not zeros.
+ * never invents: a missing or malformed answer gives nulls, not zeros. Model and
+ * raw usage are untrusted text, cleaned and bounded here.
  */
 export function parseClaudeUsage(stdout: string): { model: string | null; rawUsage: unknown; usage: NormalizedUsage | null } {
   const none = { model: null, rawUsage: null, usage: null };
@@ -61,12 +76,12 @@ export function parseClaudeUsage(stdout: string): { model: string | null; rawUsa
   const raw = object(envelope['usage']);
   const cost = count(envelope['total_cost_usd']);
   const modelUsage = object(envelope['modelUsage']);
-  const model = typeof envelope['model'] === 'string' ? clean(envelope['model'], 100) : modelUsage ? (Object.keys(modelUsage)[0]?.slice(0, 100) ?? null) : null;
+  const named = typeof envelope['model'] === 'string' ? envelope['model'] : Object.keys(modelUsage ?? {})[0];
+  const model = named === undefined ? null : clean(named, 100).trim() || null;
   if (!raw && cost === null) return { ...none, model };
-  const rawUsage = raw && JSON.stringify(raw).length <= MAX_RAW_USAGE_BYTES ? raw : null;
   return {
     model,
-    rawUsage,
+    rawUsage: boundedRaw(raw),
     usage: {
       inputTokens: count(raw?.['input_tokens']),
       outputTokens: count(raw?.['output_tokens']),

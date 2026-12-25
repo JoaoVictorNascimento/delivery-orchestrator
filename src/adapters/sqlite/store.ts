@@ -2,8 +2,8 @@
  * Delivery records in SQLite (ADR-009). One coordinator process owns a data
  * directory at a time; the operating system releases its lock if it dies.
  */
-import { chmodSync, existsSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { DeliveryStore } from '../../application/ports.js';
 
@@ -24,6 +24,18 @@ const CREATE_HISTORY = `CREATE TABLE schema_history (version INTEGER PRIMARY KEY
  * a copy of the v1 file, and a failure leaves the version at 1 and the rows as
  * they were.
  */
+const BACKUPS_KEPT = 3;
+
+/** Keeps the newest few copies; each failed attempt makes one, so they must not pile up. */
+function pruneBackups(file: string, keep: number): void {
+  const prefix = `${basename(file)}.v1-backup-`;
+  const copies = readdirSync(dirname(file))
+    .filter((name) => name.startsWith(prefix))
+    .map((name) => ({ path: join(dirname(file), name), at: statSync(join(dirname(file), name)).mtimeMs }))
+    .sort((a, b) => b.at - a.at || b.path.localeCompare(a.path));
+  for (const old of copies.slice(keep)) rmSync(old.path, { force: true });
+}
+
 function migrateV1(db: DatabaseSync, file: string, options: StoreOptions): void {
   const step = (name: string) => options.afterMigrationStep?.(name);
   const { n } = db.prepare('SELECT COUNT(*) AS n FROM deliveries').get() as { n: number };
@@ -31,8 +43,11 @@ function migrateV1(db: DatabaseSync, file: string, options: StoreOptions): void 
     // Never overwrites: each attempt, including a retry after a failure, keeps its own copy.
     let backup = `${file}.v1-backup-${Date.now()}`;
     for (let n = 1; existsSync(backup); n += 1) backup = `${file}.v1-backup-${Date.now()}-${n}`;
+    // Created private first (VACUUM INTO accepts an empty file), so the copy is never readable by others, even briefly.
+    writeFileSync(backup, '', { mode: 0o600, flag: 'wx' });
     db.exec(`VACUUM INTO '${backup.replaceAll("'", "''")}'`);
     chmodSync(backup, 0o600);
+    pruneBackups(file, BACKUPS_KEPT);
   }
   db.exec('BEGIN IMMEDIATE');
   try {

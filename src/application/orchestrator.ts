@@ -6,7 +6,7 @@
 import { type Approval, type ApprovalBinding, sameBinding } from '../domain/approval.js';
 import { canTransition, DeliveryError, type DeliveryState } from '../domain/delivery.js';
 import { evaluateReadiness, type Finding, type Readiness } from '../domain/readiness.js';
-import type { AgentExecution, Commit, DeliveryStore, MergeRequest, Ports, Snapshot } from './ports.js';
+import { type AgentExecution, type Commit, type DeliveryStore, executionOf, type MergeRequest, type Ports, type Snapshot } from './ports.js';
 
 export const REVIEW_WINDOW_MS = 20 * 60 * 1000;
 export const MAX_CORRECTION_CYCLES = 5;
@@ -65,7 +65,8 @@ export interface ExecutionEntry {
   readonly cycle: number;
   readonly execution: AgentExecution;
 }
-const MAX_EXECUTIONS = 200;
+/** Older entries are dropped past this; `executionsDropped` counts them, so a total can say it is incomplete. */
+export const MAX_EXECUTIONS = 200;
 
 interface DeliveryRecord {
   /** 2 since S7.0; records of schema 1 are read as having no executions. */
@@ -91,6 +92,8 @@ interface DeliveryRecord {
   step?: Step | undefined;
   events: DeliveryEvent[];
   executions: ExecutionEntry[];
+  /** Executions dropped by the cap; totals over `executions` are incomplete when this is above 0. */
+  executionsDropped: number;
 }
 
 const newRecord = (projectId: string): DeliveryRecord => ({
@@ -104,6 +107,7 @@ const newRecord = (projectId: string): DeliveryRecord => ({
   monitoringSince: 0,
   events: [],
   executions: [],
+  executionsDropped: 0,
 });
 
 function toView(id: string, version: number, r: DeliveryRecord): DeliveryView {
@@ -130,9 +134,9 @@ function toView(id: string, version: number, r: DeliveryRecord): DeliveryView {
  * next save, never by reading.
  */
 export function readRecord(id: string, stored: unknown): DeliveryRecord {
-  const record = stored as (Omit<DeliveryRecord, 'schema' | 'executions'> & { schema: number; executions?: ExecutionEntry[] }) | null;
-  if (record?.schema === 2) return { ...record, schema: 2, executions: record.executions ?? [] };
-  if (record?.schema === 1) return { ...record, schema: 2, executions: [] };
+  const record = stored as (Omit<DeliveryRecord, 'schema' | 'executions' | 'executionsDropped'> & { schema: number; executions?: ExecutionEntry[]; executionsDropped?: number }) | null;
+  if (record?.schema === 2) return { ...record, schema: 2, executions: record.executions ?? [], executionsDropped: record.executionsDropped ?? 0 };
+  if (record?.schema === 1) return { ...record, schema: 2, executions: [], executionsDropped: 0 };
   throw new DeliveryError(`unsupported record schema for delivery ${id}`);
 }
 
@@ -379,7 +383,7 @@ export class Delivery {
     const initial = await this.ports.repository.inspect();
     this.#r.initialContentId = initial.contentId;
     this.#r.sourceBranch = initial.branch;
-    const review = await this.ports.agent.review();
+    const review = await this.#agentRun('review', () => this.ports.agent.review());
     this.#r.findings = review.findings;
     this.#recordExecution('review', review.execution);
     this.#r.step =
@@ -401,7 +405,7 @@ export class Delivery {
       return;
     }
     if (current.contentId === before.contentId) {
-      const fixed = await this.ports.agent.fix(this.#r.findings, step.feedback);
+      const fixed = await this.#agentRun('fix', () => this.ports.agent.fix(this.#r.findings, step.feedback));
       this.#recordExecution('fix', fixed.execution);
     } else {
       this.#record('ExistingChangesKept', 'working copy already changed; sent to validation');
@@ -596,8 +600,22 @@ export class Delivery {
     this.#version = stored.version;
   }
 
+  /** A failed run is recorded too, in memory; the failure handling of #run saves it together with the block. */
+  async #agentRun<T extends { execution: AgentExecution }>(kind: 'review' | 'fix', run: () => Promise<T>): Promise<T> {
+    try {
+      return await run();
+    } catch (error) {
+      const execution = executionOf(error);
+      if (execution) this.#recordExecution(kind, execution);
+      throw error;
+    }
+  }
+
   #recordExecution(kind: 'review' | 'fix', execution: AgentExecution): void {
-    this.#r.executions = [...this.#r.executions, { at: this.ports.now(), kind, cycle: this.#r.cycle, execution }].slice(-MAX_EXECUTIONS);
+    const all = [...this.#r.executions, { at: this.ports.now(), kind, cycle: this.#r.cycle, execution }];
+    const dropped = Math.max(0, all.length - MAX_EXECUTIONS);
+    this.#r.executions = all.slice(dropped);
+    this.#r.executionsDropped += dropped;
   }
 
   #save(): void {

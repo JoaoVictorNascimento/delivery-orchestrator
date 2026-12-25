@@ -1,9 +1,10 @@
 /** The logins of other coding agents and tools are hidden from a contained process (S7.0). */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { contained } from '../src/adapters/agent/contained.js';
 import { developerSecrets, SANDBOX_EXEC, sandboxed } from '../src/adapters/agent/sandbox.js';
 
 const available = process.platform === 'darwin' && existsSync(SANDBOX_EXEC);
@@ -58,5 +59,47 @@ describe.skipIf(!available)('operating-system containment of logins', () => {
     const { binary, args } = sandboxed({ root, writable: [], hidden: developerSecrets(home, [root]) })('/bin/cat', [join(root, 'ok.txt')]);
     expect(execFileSync(binary, args, { encoding: 'utf8' })).toBe('ok');
     expect(dirname(join(root, 'ok.txt'))).toBe(root);
+  });
+});
+
+describe('an agent installed under a login directory (the ~/.claude/local layout)', () => {
+  const layout = () => {
+    mkdirSync(join(home, '.claude', 'local'), { recursive: true });
+    writeFileSync(join(home, '.claude', 'credentials.json'), 'synthetic-login');
+    writeFileSync(join(home, '.claude', 'local', 'tool.txt'), 'install');
+    const real = join(directory, 'agent-binary.mjs');
+    writeFileSync(real, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const binary = join(home, '.claude', 'local', 'claude');
+    symlinkSync(real, binary); // the binary is a link, so only its real path is what the process runs
+    return { binary, real };
+  };
+
+  it('exposes only the install directory to the agent; the login files stay hidden', () => {
+    mkdirSync(join(home, '.claude', 'local'), { recursive: true });
+    writeFileSync(join(home, '.claude', 'credentials.json'), 'synthetic-login');
+    const hidden = developerSecrets(home, [root, join(home, '.claude', 'local')]);
+    expect(hidden).toContain(join(home, '.claude', 'credentials.json'));
+    expect(hidden).not.toContain(join(home, '.claude', 'local'));
+    expect(hidden).not.toContain(join(home, '.claude'));
+  });
+
+  it.skipIf(!available)('a check cannot read the login files nor the install directory', () => {
+    const { binary } = layout();
+    const composed = contained({
+      binary,
+      root,
+      runsDirectory: join(directory, 'runs'),
+      home: join(directory, 'agent-home'),
+      dataDirectory: join(directory, 'data'),
+      checks: [{ name: 'x', command: ['/bin/cat'] }],
+      developerHome: home,
+    });
+    expect(composed.contained).toBe(true);
+    const launch = composed.checks[0]!.launch!;
+    for (const file of [join(home, '.claude', 'credentials.json'), join(home, '.claude', 'local', 'tool.txt'), join(home, '.codex', 'auth.json')]) {
+      const { binary: program, args } = launch('/bin/cat', [file], { root, home: join(directory, 'check-home'), tmp: directory });
+      const result = spawnSync(program, args, { encoding: 'utf8' });
+      expect(result.stderr, file).toMatch(/Operation not permitted/);
+    }
   });
 });

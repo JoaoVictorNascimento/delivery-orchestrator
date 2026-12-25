@@ -6,7 +6,7 @@
  * denied. It is not complete containment and exists on macOS only; what it does
  * not restrict is listed in docs/security/S6_THREAT_MODEL.md.
  */
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 
 export interface SandboxPolicy {
@@ -99,13 +99,44 @@ const SECRETS = [
   'Library/Application Support/Cursor', 'Library/Application Support/Code', 'Library/Application Support/Codex',
 ];
 
-/** The existing ones, leaving out any that holds something the contained process needs. */
+/** Whether `path` is exactly one of the listed directories of this home. */
+export const isLoginDirectory = (home: string, path: string): boolean =>
+  SECRETS.some((name) => existsSync(join(home, name)) && realpathSync.native(join(home, name)) === path);
+
+/**
+ * The existing ones. A listed directory that holds something the process needs
+ * (an agent binary installed under `~/.claude/local`, say) is not exempted as a
+ * whole: only the path to what is needed stays readable, and every other entry
+ * of the directory, login files included, is hidden. A needed path that
+ * contains a listed directory exposes it, since it is the process's own.
+ */
 export function developerSecrets(home: string, needed: readonly string[]): string[] {
-  const wanted = needed.filter(existsSync).map((path) => realpathSync(path));
-  return SECRETS.map((name) => join(home, name))
-    .filter(existsSync)
-    .map((path) => realpathSync(path))
-    .filter((path) => !wanted.some((other) => other === path || other.startsWith(path + sep)));
+  const wanted = needed.filter(existsSync).map((path) => realpathSync.native(path));
+  const hidden: string[] = [];
+  const carve = (directory: string): void => {
+    if (wanted.some((path) => path === directory || directory.startsWith(path + sep))) return; // the process's own
+    if (!wanted.some((path) => path.startsWith(directory + sep))) {
+      hidden.push(directory);
+      return;
+    }
+    for (const entry of readdirSync(directory)) {
+      const child = join(directory, entry);
+      let real: string;
+      try {
+        real = realpathSync.native(child);
+      } catch {
+        continue; // a dangling link reads nothing
+      }
+      // A link that leaves the directory is hidden where it points, if that is somewhere listed anyway.
+      if (real !== child && !real.startsWith(directory + sep)) continue;
+      carve(real);
+    }
+  };
+  for (const name of SECRETS) {
+    const path = join(home, name);
+    if (existsSync(path)) carve(realpathSync.native(path));
+  }
+  return hidden;
 }
 
 /** Prefixes a command with the sandbox. The profile is passed as text, so no file is left behind. */

@@ -62,6 +62,12 @@ export interface AgentExecution {
   readonly usage: NormalizedUsage | null;
 }
 
+/** The execution an adapter attached to the error of a failed run, if it got far enough to measure one. */
+export function executionOf(error: unknown): AgentExecution | undefined {
+  const execution = typeof error === 'object' && error !== null ? (error as { execution?: unknown }).execution : undefined;
+  return typeof execution === 'object' && execution !== null && typeof (execution as AgentExecution).provider === 'string' ? (execution as AgentExecution) : undefined;
+}
+
 export interface AgentReview {
   readonly findings: readonly Finding[];
   readonly execution: AgentExecution;

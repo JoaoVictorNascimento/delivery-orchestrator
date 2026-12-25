@@ -5,11 +5,11 @@
  */
 import { mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, sep } from 'node:path';
+import { dirname, isAbsolute, sep } from 'node:path';
 import type { Check } from '../git/checks.js';
 import { temporaryDirectory } from './claude.js';
 import { checkProvider, createAgent, type ProviderOptions, type SupervisedAgent } from './provider.js';
-import { agentHomeProtection, developerSecrets, sandboxAvailable, sandboxed, type SandboxPolicy } from './sandbox.js';
+import { agentHomeProtection, developerSecrets, isLoginDirectory, sandboxAvailable, sandboxed, type SandboxPolicy } from './sandbox.js';
 
 export interface ContainedOptions extends Omit<ProviderOptions, 'launch'> {
   /** The `agent.provider` key. Defaults to `claude`; anything unknown is refused. */
@@ -25,6 +25,13 @@ export interface ContainedOptions extends Omit<ProviderOptions, 'launch'> {
   readonly developerHome?: string;
   /** Further existing paths that neither the agent nor a check may read or write, such as a token file. */
   readonly hiddenPaths?: readonly string[];
+}
+
+/** What of the binary's install the agent needs: its directory, or only the file when that directory is itself a login directory. */
+function installed(home: string, binary: string): string {
+  const real = realpathSync.native(binary);
+  const directory = dirname(real);
+  return isLoginDirectory(home, directory) ? real : directory;
 }
 
 export function contained(options: ContainedOptions): { agent: SupervisedAgent; checks: readonly Check[]; contained: boolean } {
@@ -48,7 +55,11 @@ export function contained(options: ContainedOptions): { agent: SupervisedAgent; 
     return { agent: createAgent(provider, agent), checks, contained: false };
   }
 
-  const hidden = [data, ...hiddenPaths.map((path) => realpathSync.native(path)), ...developerSecrets(developerHome, [root, agent.home, agent.binary, agent.runsDirectory])];
+  const always = [data, ...hiddenPaths.map((path) => realpathSync.native(path))];
+  // The agent keeps only the path to its own binary, home and records inside a listed directory.
+  const hidden = [...always, ...developerSecrets(developerHome, [root, agent.home, installed(developerHome, agent.binary), agent.runsDirectory])];
+  // A check needs none of that: every login directory is hidden from it in full, whatever the agent was given.
+  const checkHidden = [...always, ...developerSecrets(developerHome, [root])];
   const agentPolicy: SandboxPolicy = {
     root,
     writable: [agent.home, temporaryDirectory(agent.runsDirectory)],
@@ -65,7 +76,7 @@ export function contained(options: ContainedOptions): { agent: SupervisedAgent; 
         sandboxed({
           root: context.root,
           writable: [context.home],
-          hidden: [...hidden, realpathSync.native(agent.home), realpathSync.native(agent.runsDirectory)],
+          hidden: [...checkHidden, realpathSync.native(agent.home), realpathSync.native(agent.runsDirectory)],
           network: 'none',
         })(binary, args),
     })),

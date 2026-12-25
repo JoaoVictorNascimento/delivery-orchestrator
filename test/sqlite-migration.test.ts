@@ -1,5 +1,5 @@
 /** S7.0: schema v1 -> v2. A failed or interrupted migration must not lose or alter a pending approval or a delivery in flight. */
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -146,6 +146,34 @@ describe('v1 -> v2 migration', () => {
     expect(backups(file)).toHaveLength(2);
     for (const backup of backups(file)) expect(rowsOf(backup)).toEqual(before);
     store.close();
+  });
+
+  it('makes private copies and keeps only the newest three', async () => {
+    const { data, file } = await makeV1();
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      expect(() => new SqliteStore(data, { afterMigrationStep: () => { throw new Error('interrupted'); } })).toThrow('interrupted');
+      for (const backup of backups(file)) expect(statSync(backup).mode & 0o777).toBe(0o600);
+    }
+    expect(backups(file)).toHaveLength(3);
+    for (const backup of backups(file)) expect(rowsOf(backup)).toHaveLength(2);
+    expect(versionOf(file)).toBe(1);
+  });
+
+  it('is refused by a reader that only knows v1 (the rule of the pre-S7.0 store)', async () => {
+    const { data, file } = await makeV1();
+    new SqliteStore(data).close();
+    // The pre-S7.0 store accepted exactly user_version 1 (git show 1fdcb09:src/adapters/sqlite/store.ts).
+    const v1Reader = (path: string) => {
+      const db = new DatabaseSync(path);
+      try {
+        const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
+        if (version !== 1) throw new Error(`unsupported database schema ${version}`);
+      } finally {
+        db.close();
+      }
+    };
+    expect(() => v1Reader(file)).toThrow(/unsupported database schema 2/);
+    v1Reader(backups(file)[0]!); // its backup is still v1
   });
 
   it('does not touch a delivery in flight: it still reconciles after the migration', async () => {
