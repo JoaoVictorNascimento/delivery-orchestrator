@@ -20,7 +20,7 @@ describe('review and fix', () => {
   it('returns the findings of a review and asks for read-only tools', async () => {
     const log = join(box.directory, 'args.log');
     const agent = box.agent([{ do: 'log-args', to: log }, answer([{ id: 'F-1', summary: 'missing guard' }])]);
-    expect(await agent.review()).toEqual([{ id: 'F-1', summary: 'missing guard' }]);
+    expect((await agent.review()).findings).toEqual([{ id: 'F-1', summary: 'missing guard' }]);
     const args = JSON.parse(box.read(log).trim()) as string[];
     expect(args[args.indexOf('--tools') + 1]).toBe('Read,Grep,Glob');
     expect(args[args.indexOf('--setting-sources') + 1]).toBe('user'); // repository settings and hooks are not loaded
@@ -218,7 +218,7 @@ describe('limits', () => {
   it('stops descendants that outlive an agent that exits normally', async () => {
     const orphan = join(box.directory, 'orphan.pid');
     const agent = box.agent([{ do: 'orphan', to: orphan }, { do: 'sleep', ms: 300 }, { do: 'print', text: { findings: [] } }]);
-    expect(await agent.review()).toEqual([]);
+    expect((await agent.review()).findings).toEqual([]);
     await until(() => box.exists(orphan));
     expect(alive(Number(box.read(orphan)))).toBe(false);
   });

@@ -1,7 +1,10 @@
 /** Synthetic adapters: no filesystem, network, credentials or AI calls. */
 import { createHash } from 'node:crypto';
 import type {
+  AgentExecution,
+  AgentFix,
   AgentPort,
+  AgentReview,
   Commit,
   DeliveryStore,
   GitLabPort,
@@ -86,13 +89,18 @@ export class FakeAgent implements AgentPort {
 
   constructor(private readonly repository: FakeRepository) {}
 
-  async review() {
-    return this.initialFindings;
+  async review(): Promise<AgentReview> {
+    return { findings: this.initialFindings, execution: this.#execution() };
   }
 
-  async fix(findings: readonly Finding[], feedback?: string) {
+  async fix(findings: readonly Finding[], feedback?: string): Promise<AgentFix> {
     this.fixes.push({ findings, feedback });
     this.repository.content += `\nfix ${this.fixes.length}`;
+    return { execution: this.#execution() };
+  }
+
+  #execution(): AgentExecution {
+    return { provider: 'fake', version: null, model: null, startedAt: 0, finishedAt: 0, durationMs: 0, outcome: 'completed', rawUsage: null, usage: null };
   }
 }
 

@@ -23,7 +23,7 @@ Deliveries must survive restarts and lost responses without repeating commits, p
 ## Consequences
 
 - No new dependency. Requires Node 22.13 or later, where `node:sqlite` is still marked experimental; it stays behind the `DeliveryStore` port.
-- The record has a schema version and unknown versions are refused. There is no migration yet.
+- The record has a schema version and unknown versions are refused. Since S7.0 the database migrates from v1 to v2 (additive, in one transaction, after a copy of the file); see [S7.0 threat model](../../security/S70_THREAT_MODEL.md).
 - Queries across deliveries and an event cursor for the dashboard (S3) will need columns or tables.
 - Before real adapters: the real `commit` must honor its contract of changing nothing on a mismatch (S4), and agent runs need an identity so that a run still in flight can be found (S6).
 - Orphaned agent child processes that keep writing are not covered; this belongs to the S6 safety work.

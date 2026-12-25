@@ -6,7 +6,7 @@
 import { type Approval, type ApprovalBinding, sameBinding } from '../domain/approval.js';
 import { canTransition, DeliveryError, type DeliveryState } from '../domain/delivery.js';
 import { evaluateReadiness, type Finding, type Readiness } from '../domain/readiness.js';
-import type { Commit, DeliveryStore, MergeRequest, Ports, Snapshot } from './ports.js';
+import type { AgentExecution, Commit, DeliveryStore, MergeRequest, Ports, Snapshot } from './ports.js';
 
 export const REVIEW_WINDOW_MS = 20 * 60 * 1000;
 export const MAX_CORRECTION_CYCLES = 5;
@@ -58,8 +58,18 @@ type Step =
   | { readonly kind: 'push'; readonly revision: string; readonly branch: string }
   | { readonly kind: 'merge-request'; readonly revision: string; readonly branch: string };
 
+/** Agent runs of one delivery, kept for history and usage (S7.0). Bounded. */
+export interface ExecutionEntry {
+  readonly at: number;
+  readonly kind: 'review' | 'fix';
+  readonly cycle: number;
+  readonly execution: AgentExecution;
+}
+const MAX_EXECUTIONS = 200;
+
 interface DeliveryRecord {
-  readonly schema: 1;
+  /** 2 since S7.0; records of schema 1 are read as having no executions. */
+  readonly schema: 2;
   readonly projectId: string;
   state: DeliveryState;
   cycle: number;
@@ -80,10 +90,11 @@ interface DeliveryRecord {
   monitoringSince: number;
   step?: Step | undefined;
   events: DeliveryEvent[];
+  executions: ExecutionEntry[];
 }
 
 const newRecord = (projectId: string): DeliveryRecord => ({
-  schema: 1,
+  schema: 2,
   projectId,
   state: 'Created',
   cycle: 0,
@@ -92,6 +103,7 @@ const newRecord = (projectId: string): DeliveryRecord => ({
   findings: [],
   monitoringSince: 0,
   events: [],
+  executions: [],
 });
 
 function toView(id: string, version: number, r: DeliveryRecord): DeliveryView {
@@ -112,10 +124,16 @@ function toView(id: string, version: number, r: DeliveryRecord): DeliveryView {
   };
 }
 
-function readRecord(id: string, stored: unknown): DeliveryRecord {
-  const record = stored as DeliveryRecord | null;
-  if (record?.schema !== 1) throw new DeliveryError(`unsupported record schema for delivery ${id}`);
-  return record;
+/**
+ * The reader for every stored record. Schema 1 (before S7.0) is read as a
+ * schema 2 record without executions; it is rewritten as schema 2 only by the
+ * next save, never by reading.
+ */
+export function readRecord(id: string, stored: unknown): DeliveryRecord {
+  const record = stored as (Omit<DeliveryRecord, 'schema' | 'executions'> & { schema: number; executions?: ExecutionEntry[] }) | null;
+  if (record?.schema === 2) return { ...record, schema: 2, executions: record.executions ?? [] };
+  if (record?.schema === 1) return { ...record, schema: 2, executions: [] };
+  throw new DeliveryError(`unsupported record schema for delivery ${id}`);
 }
 
 /**
@@ -361,7 +379,9 @@ export class Delivery {
     const initial = await this.ports.repository.inspect();
     this.#r.initialContentId = initial.contentId;
     this.#r.sourceBranch = initial.branch;
-    this.#r.findings = await this.ports.agent.review();
+    const review = await this.ports.agent.review();
+    this.#r.findings = review.findings;
+    this.#recordExecution('review', review.execution);
     this.#r.step =
       this.#r.findings.length > 0
         ? { kind: 'fix', next: 'select-target', before: initial }
@@ -381,7 +401,8 @@ export class Delivery {
       return;
     }
     if (current.contentId === before.contentId) {
-      await this.ports.agent.fix(this.#r.findings, step.feedback);
+      const fixed = await this.ports.agent.fix(this.#r.findings, step.feedback);
+      this.#recordExecution('fix', fixed.execution);
     } else {
       this.#record('ExistingChangesKept', 'working copy already changed; sent to validation');
     }
@@ -573,6 +594,10 @@ export class Delivery {
     }
     this.#r = record;
     this.#version = stored.version;
+  }
+
+  #recordExecution(kind: 'review' | 'fix', execution: AgentExecution): void {
+    this.#r.executions = [...this.#r.executions, { at: this.ports.now(), kind, cycle: this.#r.cycle, execution }].slice(-MAX_EXECUTIONS);
   }
 
   #save(): void {

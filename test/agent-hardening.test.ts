@@ -239,7 +239,7 @@ describe('Git tampering stays blocked', () => {
       await expect(next.review()).rejects.toThrow(/Git's own files/);
       restore();
       await next.verifyIntegrity();
-      expect(await next.review()).toEqual([]);
+      expect((await next.review()).findings).toEqual([]);
     });
   }
 
@@ -337,7 +337,7 @@ describe('processes left behind', () => {
   it('keeps the output of an agent that exits at once', async () => {
     const findings = [{ id: 'F', summary: 'x' }];
     const text = { padding: 'p'.repeat(60_000), structured_output: { findings } };
-    expect(await box.agent([{ do: 'print', text }]).review()).toEqual(findings);
+    expect((await box.agent([{ do: 'print', text }]).review()).findings).toEqual(findings);
   });
 
   it('fails a run whose output is still held by a process it cannot find', async () => {

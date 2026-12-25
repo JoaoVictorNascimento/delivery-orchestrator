@@ -1,5 +1,14 @@
+import { history } from './screens/history.js';
+import { usage } from './screens/usage.js';
+import { report } from './screens/report.js';
+import { findings } from './screens/findings.js';
+import { projects } from './screens/projects.js';
+import { learning } from './screens/learning.js';
+
 /** EN-US catalogue. Messages use ICU syntax; PT-BR arrives with S7. */
 export const enUS = {
+  // One file per future screen (S7.0), so that screen slices never edit this one.
+  screens: { history, usage, report, findings, projects, learning },
   app: {
     name: 'Delivery Orchestrator',
     simulated: 'Simulated data',

@@ -294,7 +294,7 @@ describe('review findings', () => {
     const delivery = await toTargetChoice(world);
     await delivery.selectTarget(requestId(delivery), 'main');
     world.gitlab.scripts = [reviewFinding];
-    world.agent.fix = async () => {};
+    world.agent.fix = async () => ({ execution: { provider: 'fake', version: null, model: null, startedAt: 0, finishedAt: 0, durationMs: 0, outcome: 'completed', rawUsage: null, usage: null } });
     await delivery.observe();
     expect(delivery.view()).toMatchObject({ state: 'Paused', interrupted: false });
     expect(effects(world)).toMatchObject({ commits: 1, pushes: 1 });

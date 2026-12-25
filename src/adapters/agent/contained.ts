@@ -7,10 +7,13 @@ import { mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, sep } from 'node:path';
 import type { Check } from '../git/checks.js';
-import { ClaudeCodeAgent, type ClaudeAgentOptions, temporaryDirectory } from './claude.js';
+import { temporaryDirectory } from './claude.js';
+import { checkProvider, createAgent, type ProviderOptions, type SupervisedAgent } from './provider.js';
 import { agentHomeProtection, developerSecrets, sandboxAvailable, sandboxed, type SandboxPolicy } from './sandbox.js';
 
-export interface ContainedOptions extends Omit<ClaudeAgentOptions, 'launch'> {
+export interface ContainedOptions extends Omit<ProviderOptions, 'launch'> {
+  /** The `agent.provider` key. Defaults to `claude`; anything unknown is refused. */
+  readonly provider?: string;
   /** The orchestrator's data: database, delivery records. Outside the working copy. */
   readonly dataDirectory: string;
   readonly checks: readonly Check[];
@@ -24,8 +27,9 @@ export interface ContainedOptions extends Omit<ClaudeAgentOptions, 'launch'> {
   readonly hiddenPaths?: readonly string[];
 }
 
-export function contained(options: ContainedOptions): { agent: ClaudeCodeAgent; checks: readonly Check[]; contained: boolean } {
-  const { dataDirectory, checks, deniedLocalPorts = [], allowUncontained = false, developerHome = homedir(), hiddenPaths = [], ...agent } = options;
+export function contained(options: ContainedOptions): { agent: SupervisedAgent; checks: readonly Check[]; contained: boolean } {
+  const { dataDirectory, checks, deniedLocalPorts = [], allowUncontained = false, developerHome = homedir(), hiddenPaths = [], provider = 'claude', ...agent } = options;
+  checkProvider(provider);
   if (!isAbsolute(dataDirectory)) throw new Error('the data directory must be an absolute path');
   mkdirSync(dataDirectory, { recursive: true, mode: 0o700 });
   const root = realpathSync.native(agent.root);
@@ -41,7 +45,7 @@ export function contained(options: ContainedOptions): { agent: ClaudeCodeAgent; 
           'Set allowUncontained only if that is acceptable',
       );
     }
-    return { agent: new ClaudeCodeAgent(agent), checks, contained: false };
+    return { agent: createAgent(provider, agent), checks, contained: false };
   }
 
   const hidden = [data, ...hiddenPaths.map((path) => realpathSync.native(path)), ...developerSecrets(developerHome, [root, agent.home, agent.binary, agent.runsDirectory])];
@@ -53,7 +57,7 @@ export function contained(options: ContainedOptions): { agent: ClaudeCodeAgent; 
     ...agentHomeProtection(agent.home),
   };
   return {
-    agent: new ClaudeCodeAgent({ ...agent, launch: sandboxed(agentPolicy) }),
+    agent: createAgent(provider, { ...agent, launch: sandboxed(agentPolicy) }),
     // The checks get neither the agent's login and records nor any network.
     checks: checks.map((check) => ({
       ...check,
